@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
+  <title id="title">MoteDirect</title>
+  <desc id="desc">Packed weights and a single input vector feed a matrix-vector kernel.</desc>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="#111315" stroke="#41464c" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="52" y="79" font-size="18" fill="#aeb5bc" font-weight="600" letter-spacing="3.1">INFERENCE KERNEL</text>
+    <text x="49" y="158" font-size="72" fill="#f3f5f7" font-weight="700" letter-spacing="-2.6">MoteDirect</text>
+    <text x="52" y="207" font-size="24" fill="#aeb5bc">Packed 4-bit decoding on CPU.</text>
+  </g>
+  <g aria-hidden="true">
+    <path d="M810 35v190M850 35v190M890 35v190M930 35v190M970 35v190M1010 35v190M1050 35v190M1090 35v190M1130 35v190M793 50h358M793 90h358M793 130h358M793 170h358M793 210h358" fill="none" stroke="#20252a" stroke-width="1"/>
+    <rect x="806" y="100" width="86" height="52" rx="5" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <path d="M829 101v50" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M851 101v50" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M873 101v50" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M808 126h82" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M896 126H934m-6 -5 6 5-6 5" fill="none" stroke="#aeb5bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="942" y="101" width="93" height="51" rx="6" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <text x="988" y="133" text-anchor="middle" fill="#f3f5f7" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="600" letter-spacing="1">GEMV</text>
+      <path d="M1043 126H1080m-6 -5 6 5-6 5" fill="none" stroke="#aeb5bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="1088" y="100" width="34" height="52" rx="4" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <path d="M1090 117h30m-30 17h30" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="849" y="185" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">4-BIT CODES</text>
+      <text x="1104" y="185" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">OUTPUT</text>
+      <text x="988" y="56" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">INPUT VECTOR</text>
+      <path d="M988 69v23m-5 -6 5 6 5-6" fill="none" stroke="#aeb5bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

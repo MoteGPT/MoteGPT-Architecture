@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
+  <title id="title">MoteGPT Native</title>
+  <desc id="desc">The default decoder uses four blocks and ties input embeddings to its output projection.</desc>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="#111315" stroke="#41464c" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="52" y="79" font-size="18" fill="#aeb5bc" font-weight="600" letter-spacing="3.1">MODEL ARCHITECTURE</text>
+    <text x="49" y="158" font-size="72" fill="#f3f5f7" font-weight="700" letter-spacing="-2.6">MoteGPT Native</text>
+    <text x="52" y="207" font-size="24" fill="#aeb5bc">A small decoder and its research branches.</text>
+  </g>
+  <g aria-hidden="true">
+    <path d="M810 35v190M850 35v190M890 35v190M930 35v190M970 35v190M1010 35v190M1050 35v190M1090 35v190M1130 35v190M793 50h358M793 90h358M793 130h358M793 170h358M793 210h358" fill="none" stroke="#20252a" stroke-width="1"/>
+    <rect x="815" y="106" width="38" height="47" rx="3" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <path d="M824 117h20" fill="none" stroke="#aeb5bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M824 129h20" fill="none" stroke="#aeb5bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M824 141h20" fill="none" stroke="#aeb5bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M862 131H909m-6 -5 6 5-6 5" fill="none" stroke="#aeb5bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="950" y="86" width="63" height="51" rx="4" stroke="#aeb5bc" stroke-width="2.2" fill="#111315"/>
+      <rect x="942" y="93" width="63" height="51" rx="4" stroke="#aeb5bc" stroke-width="2.2" fill="#111315"/>
+      <rect x="934" y="100" width="63" height="51" rx="4" stroke="#aeb5bc" stroke-width="2.2" fill="#111315"/>
+      <rect x="926" y="107" width="63" height="51" rx="4" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <path d="M939 127h35m-35 11h25" fill="none" stroke="#aeb5bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1026 131H1067m-6 -5 6 5-6 5" fill="none" stroke="#aeb5bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="1076" y="106" width="39" height="47" rx="3" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <path d="M1086 141v-11" fill="none" stroke="#aeb5bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1096 141v-17" fill="none" stroke="#aeb5bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1106 141v-23" fill="none" stroke="#aeb5bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="834" y="186" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">EMBED</text>
+      <text x="966" y="186" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">4 BLOCKS</text>
+      <text x="1096" y="186" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">LOGITS</text>
+      <path d="M834 97V67h261v30" fill="none" stroke="#828a92" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="964" y="54" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">TIED WEIGHTS</text>
+  </g>
+</svg>

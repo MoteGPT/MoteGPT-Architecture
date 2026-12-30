@@ -1,11 +1,37 @@
 # MoteFrontier
 
-Verified curriculum selection and bounded self-improvement experiments. `frontier.py` prepares 768 synthetic Russian tasks and supports an explicitly running local model endpoint; no training or network setup is performed by default. `evolve/` compares a frontier curriculum against equal stratified sampling using a tiny synthetic NumPy MLP.
+![MoteFrontier: five attempts per task; the selector targets one correct answer out of five.](assets/card.svg)
+
+MoteFrontier selects practice tasks from the edge of a model's current ability. It grades sampled answers against generated keys, then picks tasks near a 20% solve rate. An equal-quota random sampler provides the control.
+
+[Run the fixture](#run-the-fixture) · [Test an adapter](#test-an-adapter) · [MoteGPT Architecture](https://github.com/MoteGPT/MoteGPT-Architecture)
+
+## Run the fixture
+
+From the repository root, use fresh output names. This path needs Python, not a model server or GPU.
 
 ```bash
-pip install -r requirements.txt
 python -B -m unittest -v test_frontier
 python -B frontier.py prepare tasks
+python -B frontier.py mock pool.jsonl --samples 5
+python -B frontier.py select pool.jsonl selected --method frontier --samples 5 --quota 16 --allow-mock
+```
+
+The example writes 96 labeled rows to `selected/mock_train.jsonl`. Those rows exercise the pipeline; the synthetic responses do not measure a model.
+
+| Stage | What to inspect |
+| --- | --- |
+| Prepare | Six Russian task families; 576 pool, 96 validation and 96 test tasks. IDs are disjoint, but all splits use the same generator families. |
+| Sample | For real responses, run `python -B frontier.py rollout --help` and supply an existing loopback server, a model name and a declared checkpoint hash. The runner cannot verify the server's model identity. |
+| Select | Compare `--method frontier` with `--method stratified` on the same pool, seed and per-family quota. Leave off `--allow-mock` for actual model runs. |
+| Evaluate | Use `grade` or `compare` on validation or test responses. Keep the keys under `tasks/private/` out of training. |
+
+## Test an adapter
+
+The separate [Evolve experiment](evolve/evolve_r2.py) trains a small NumPy MLP on a synthetic task and compares the two sampling methods. From the repository root:
+
+```bash
+python -m pip install -r requirements.txt
 cd evolve
 python -B evolve_r2.py --out evidence
 python -B evolve_r2.py --out replay_check
@@ -13,6 +39,6 @@ python -B evolve_r2.py --export-run evidence --jsonl evidence/sample-frontier.js
 python -B -m unittest -v tests
 ```
 
-All eight original Evolve R2 candidate adapters were rejected by their independent gate. Frontier selection is supported by verified synthetic labels and an isolated mock/localhost protocol, not a measured Nanbeige or MERA improvement. Do not mix the held-out answer keys with training data. No raw tasks or saved checkpoint weights are distributed.
+**Reference result:** all eight candidate adapters failed the independent acceptance test. Selecting tasks near the target solve rate did not establish better model quality. No Nanbeige or MERA gain has been measured here.
 
-Source: Frontier Lab R1/R2. No license grant is added here.
+Source: Frontier Lab R1/R2. This repository distributes the generator and experiment code, not raw tasks or saved weights. No license grant is added here.

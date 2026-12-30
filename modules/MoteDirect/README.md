@@ -1,15 +1,40 @@
 # MoteDirect
 
-CPU-specific packed INT4 and native NF4 inference research. The C kernels operate directly on packed weights for supported single-vector geometries. Scalar and AVX2 paths are available; the NF4 implementation pins its native upstream source by hash.
+![MoteDirect: packed four-bit weights and an input vector feed a matrix-vector kernel that outputs one vector.](assets/card.svg)
+
+During single-token decoding, a linear layer can multiply a vector by its packed weights without first expanding the entire matrix to FP32. MoteDirect implements that operation on CPU for two distinct formats: grouped INT4 and native NF4.
+
+[Build and test](#build-and-test) · [Choose a format](#choose-a-format) · [MoteGPT Architecture](https://github.com/MoteGPT/MoteGPT-Architecture)
+
+## Build and test
+
+Run from the repository root in a Linux shell with GCC and a clean Python environment. Install the CPU build of PyTorch and the NumPy version in [requirements.txt](requirements.txt).
 
 ```bash
-pip install -r requirements.txt
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
 gcc -O3 -Wall -Wextra -Werror -fPIC -shared -ffp-contract=off -o int4/direct.so int4/direct.c
 gcc -O3 -Wall -Wextra -Werror -fPIC -shared -ffp-contract=off -o nf4/nf4_direct.so nf4/nf4_direct.c
 (cd int4 && python -B -m unittest -v test_direct)
 (cd nf4 && PYTHONPATH=.. python -B -m unittest -v test_nf4)
 ```
 
-Prior byte-LM runs compressed persistent parameter bytes by 81.07% and observed 1.24–2.01× packed decoding speedup depending on prompt and seed. Not total RSS, not a result on large language models, not NVFP4/GGUF compatibility. No trained weights are supplied; full QAD recreation additionally requires the original training and teacher artifacts.
+## Choose a format
 
-Source: Workbench Night Direct. NF4 codebook attribution: QLoRA / bitsandbytes. No license grant is added here.
+| Path | Packed layout | Runtime |
+| :--- | :--- | :--- |
+| [INT4](int4/direct_runtime.py) · [C kernel](int4/direct.c) | Two codes per byte; one FP32 scale per 16 weights. Width must be a multiple of 16. | On one vector, `DirectLinear` uses the bound kernel. Larger inputs take its ordinary packed-layer path. |
+| [NF4](nf4/nf4_runtime.py) · [C kernel](nf4/nf4_direct.c) | Native group-64 NF4 with the pinned [reference codebook](nexus/nf4.py). | On one vector, `DirectNF4` uses the bound kernel. Larger inputs go through the tiled reference runtime. |
+
+Both direct paths take CPU FP32 input, with scalar and AVX2 implementations. They are for inference, not training. Neither format is a GGUF loader or an NVFP4 interchange format.
+
+## What was measured
+
+| Earlier byte-LM result | What the number describes |
+| :--- | :--- |
+| **81.07% fewer bytes** | Persistent parameter storage in the tiny-model experiment, not peak resident memory. |
+| **1.24–2.01× decoding speed** | Packed decoding in the tested byte-LM runs; the ratio varied by prompt and seed. It is not a full-size LLM result. |
+
+The tests use generated inputs. Trained weights are not included; reproducing the full quantization-aware distillation (QAD) experiment also requires the original training and teacher artifacts.
+
+Source: Workbench Night Direct. NF4 codebook: QLoRA / bitsandbytes. No new license grant.

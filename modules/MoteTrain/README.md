@@ -1,13 +1,35 @@
 # MoteTrain
 
-Experimental tiled native NF4 training primitive for frozen weights and first-order input gradients; C/AVX2 decoding with a scalar fallback. The canonical NF4 group-64 source is included byte-for-byte to satisfy its original identity guard.
+![MoteTrain: a frozen NF4 matrix is decoded one row tile at a time for the forward pass and the input gradient.](assets/card.svg)
+
+A frozen NF4 layer still has to send gradients back to the layer before it. MoteTrain decodes one row tile, uses it, then discards it. The backward pass decodes the tiles again; it computes a gradient for the input, not for the packed weights.
+
+[Build and test](#build-and-test) · [Kernel contract](#kernel-contract) · [MoteGPT Architecture](https://github.com/MoteGPT/MoteGPT-Architecture)
+
+## Build and test
+
+From the repository root, use a Linux shell, GCC and a clean Python environment with CPU PyTorch. Match the pinned version in [requirements.txt](requirements.txt).
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
 gcc -O3 -Wall -Wextra -Werror -fPIC -shared -ffp-contract=off -o decode.so decode.c
 python -B -m unittest -v tests
 ```
 
-The earlier S2 experiment observed 1.47–1.98× speedup over S1 for selected isolated large matrix geometries, not a general training-speed result. Tiny paired forward/backward updates matched S1; not CUDA, bitsandbytes double quantization, or a full-size production trainer. Do not install the fixture-only path on a working model automatically.
+The [tests](tests.py) compare decoded tiles, outputs and input gradients against the reference, including odd widths, a partial tile and a non-contiguous input. They use generated tensors; no checkpoint is needed.
 
-Source: Workbench Night TrainS2. The standard NF4 codebook originates in QLoRA / bitsandbytes; retain its attribution. No license grant is added here.
+## Kernel contract
+
+| Component | Role |
+| :--- | :--- |
+| [Native NF4](nexus/nf4.py) | Frozen packed weights and FP32 scales in groups of 64. The exact upstream file is pinned by hash. |
+| [S1 reference](stream_nf4.py) | PyTorch decodes row tiles for the forward projection and the first-order input gradient. |
+| [S2 decoder](decode.c) · [autograd binding](fast_tile.py) | C decodes the same tiles, with AVX2 where available and a scalar fallback. The binding releases the temporary FP32 tile after each use. |
+
+For a frozen projection without bias, the forward pass computes `Y = X @ W.T`; backward computes `dX = dY @ W`. The bound operator expects CPU FP32 inputs. It does not train NF4 weights, compute higher-order gradients or implement bitsandbytes double quantization.
+
+## What was measured
+
+The earlier S2 run was **1.47–1.98× as fast as S1** on selected large, isolated projections. Tiny paired forward/backward updates matched S1. Neither result predicts end-to-end training speed, GPU performance or memory use for a full model. The fixture installer is restricted to the original Tiny setup; do not apply it to a working model.
+
+Source: Workbench Night TrainS2. The NF4 codebook originates in QLoRA / bitsandbytes. No new license grant.

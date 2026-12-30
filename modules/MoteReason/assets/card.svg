@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title description">
+<title id="title">MoteReason</title>
+<desc id="description">Effort router: two passes for every row, then a third pass for selected rows.</desc>
+<rect x="1" y="1" width="1198" height="258" rx="18" fill="#111315" stroke="#41464c" stroke-width="2"/>
+<path d="M805 50v160M839 50v160M873 50v160M907 50v160M941 50v160M975 50v160M1009 50v160M1043 50v160M1077 50v160M1111 50v160M1145 50v160M796 60h358M796 88h358M796 116h358M796 144h358M796 172h358M796 200h358" fill="none" stroke="#24282c" stroke-width="1"/>
+<g font-family="Segoe UI, Arial, Helvetica, sans-serif">
+<text x="52" y="79" font-weight="600" font-size="18" letter-spacing="3.2" fill="#aeb5bc">RECURRENT COMPUTE</text>
+<text x="49" y="158" font-weight="700" font-size="72" letter-spacing="-2.5" fill="#f3f5f7">MoteReason</text>
+<text x="52" y="207" font-size="24" fill="#aeb5bc">One shared block, a requested number of hops.</text>
+<g stroke="#c3c8cd" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M883 132h47m-6-5 6 5-6 5"/><path stroke-dasharray="4 5" d="M1009 132h46"/><path d="m1050 127 6 5-6 5"/></g>
+<g fill="#191c1f" stroke="#aeb5bc" stroke-width="2"><rect x="808" y="106" width="73" height="52" rx="8"/><rect x="934" y="106" width="73" height="52" rx="8"/><rect x="1060" y="106" width="73" height="52" rx="8" stroke-dasharray="5 4"/></g>
+<g text-anchor="middle" fill="#f3f5f7" font-size="24" font-weight="600"><text x="845" y="141">01</text><text x="971" y="141">02</text><text x="1097" y="141">03</text></g>
+<g text-anchor="middle" font-size="14" letter-spacing="1.2" fill="#aeb5bc"><text x="908" y="190">ALL ROWS</text><text x="1097" y="190">SELECTED</text></g>
+</g>
+</svg>

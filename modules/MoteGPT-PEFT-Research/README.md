@@ -1,33 +1,44 @@
 # MoteGPT PEFT Research
 
-Two opt-in CPU-only approaches for adaptation research. Neither is enabled in the production model.
+![PrefixVJP combines suffix adjoints for a single shared-prefix backward pass.](assets/card.svg)
 
-## PrefixVJP R1a
+Two independent CPU experiments for parameter-efficient fine-tuning. One changes how a batch is evaluated; the other changes which adapter updates are allowed. Neither is enabled in the production model.
 
-Shared-prefix training: run each suffix VJP independently, sum prefix adjoints, and rematerialize the shared prefix once. The original verified implementation is specifically bound to the exact MoteGPT NEXT / RC5 Tiny engine release.
+[PrefixVJP implementation](prefix_vjp/prefix_vjp.py) · [Anchor kernels](anchor/) · [Architecture index](https://github.com/MoteGPT/MoteGPT-Architecture)
 
-```bash
-pip install -r requirements.txt
-cd prefix_vjp
-export MOTE_NEXT_ROOT=/path/to/exact/MoteGPT-Next
-python -B test_prefix_vjp.py --help
-python -B test_hooks_r1a.py --out hook-results.json
-```
+| Experiment | Question | Required inputs |
+|---|---|---|
+| PrefixVJP R1a | Can rows with the same token prefix share backward work without changing the update? | The exact MoteGPT NEXT / RC5 Tiny engine; synthetic LoRA or NF4 QLoRA batches. |
+| Anchor | Can a LoRA update stay close to the frozen model on selected activation directions? | Synthetic tensors for the local numerical tests; no base model needed. |
 
-Source release SHA-256 for MoteGPT-Next-CPU-Release.zip: `064c80edb61eb341919f7cb220e8d926d6f5f875e7f6595010cb3e77cb306896`. The source-binding verifier intentionally refuses a mismatched release. The native RC5 tree is not duplicated here. To reproduce the earlier Tiny study, supply that exact release locally; no checkpoint or datasets are provided here. Previous paired shared-prefix CPU runs observed 1.84–2.96× throughput in selected geometries, no benefit for unique-row fallback, and gradients within 2.875e-8 absolute error. Not a generic SFT/GPU speed claim.
+## Anchor: run the standalone checks
 
-## Anchor
-
-Activation-sketch regularization for LoRA and rank-preserving proximal projection. The local mathematical kernels run on synthetic tensors without a base model.
+From the repository root:
 
 ```bash
+python -m pip install -r requirements.txt
 cd anchor
 python -B test_anchor.py
-python -B test_prox.py
 python -B test_anchor_edge.py
+python -B test_prox.py
 python -B test_prox_edge.py
 ```
 
-A projection-local bound is not a bound on global forgetting. Independent control experiments showed new-code quality regressions. The R4 trained fixture, external corpus, model weights, optimizer state and full lifecycle wrapper are deliberately not shipped. The retained mathematical primitive and numeric regression tests are research only.
+The [penalty](anchor/mote_anchor.py) measures drift on an activation sketch. The [projection](anchor/mote_anchor_prox.py) enforces a budget on that sketch while preserving adapter rank. A small change on the sketch says nothing about directions it omits. In independent training controls, new-code loss got worse; this is not a forgetting safeguard.
 
-Sources: MotePrefixVJP R1a verified CPU archive; MoteAnchor R4 safe fixture archive (core only). No license grant is added here.
+## PrefixVJP: replay the paired CPU checks
+
+PrefixVJP evaluates the suffixes separately, sums their adjoints at the shared boundary, then recomputes the prefix for one vector–Jacobian product (VJP). In the archived Tiny study, selected repeated-prefix batches ran **1.84–2.96×** as fast as the native baseline; maximum absolute gradient difference was **2.875 × 10⁻⁸**. Unique rows used the native fallback, with no established speed gain.
+
+Start from the repository root with the pinned requirements installed. Supply the exact extracted `MoteGPT-Next` release locally; neither that engine nor its checkpoints are bundled. Expected ZIP SHA-256: `064c80edb61eb341919f7cb220e8d926d6f5f875e7f6595010cb3e77cb306896`. The loader checks the source files and rejects mismatches.
+
+```bash
+cd prefix_vjp
+export MOTE_NEXT_ROOT=/path/to/exact/MoteGPT-Next
+python -B test_prefix_vjp.py --out paired-results.json
+python -B test_hooks_r1a.py --out hook-results.json
+```
+
+Use new output filenames for each run. These figures apply to the pinned, single-thread FP32 CPU fixture, not general SFT or GPU training. The trained Anchor R4 fixture, corpus, optimizer state and full lifecycle wrapper are outside this source snapshot. Sources: MotePrefixVJP R1a and MoteAnchor R4 (core only).
+
+No license grant is added in this source snapshot.

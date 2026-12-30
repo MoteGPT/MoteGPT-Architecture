@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
+  <title id="title">MoteTrain</title>
+  <desc id="desc">A frozen matrix is decoded into temporary tiles for the forward pass and the input gradient.</desc>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="#111315" stroke="#41464c" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="52" y="79" font-size="18" fill="#aeb5bc" font-weight="600" letter-spacing="3.1">TRAINING KERNEL</text>
+    <text x="49" y="158" font-size="72" fill="#f3f5f7" font-weight="700" letter-spacing="-2.6">MoteTrain</text>
+    <text x="52" y="207" font-size="24" fill="#aeb5bc">Row-tiled NF4 for CPU training.</text>
+  </g>
+  <g aria-hidden="true">
+    <path d="M810 35v190M850 35v190M890 35v190M930 35v190M970 35v190M1010 35v190M1050 35v190M1090 35v190M1130 35v190M793 50h358M793 90h358M793 130h358M793 170h358M793 210h358" fill="none" stroke="#20252a" stroke-width="1"/>
+    <rect x="821" y="86" width="86" height="95" rx="5" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <path d="M822 105h84" fill="none" stroke="#697079" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M822 124h84" fill="none" stroke="#697079" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M822 143h84" fill="none" stroke="#697079" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M822 162h84" fill="none" stroke="#697079" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="820" y="122" width="88" height="21" rx="2" stroke="#f3f5f7" stroke-width="2.2" fill="#33383d"/>
+      <path d="M837 125v14" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M854 125v14" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M871 125v14" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M888 125v14" fill="none" stroke="#aeb5bc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M912 132h46m0 0V94h50m-6 -5 6 5-6 5m-44 38v40h50m-6 -5 6 5-6 5" fill="none" stroke="#aeb5bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="1017" y="76" width="108" height="36" rx="6" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <rect x="1017" y="154" width="108" height="36" rx="6" stroke="#f3f5f7" stroke-width="2.2" fill="#111315"/>
+      <text x="1071" y="100" text-anchor="middle" fill="#f3f5f7" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" letter-spacing="1">FORWARD</text>
+      <text x="1071" y="178" text-anchor="middle" fill="#f3f5f7" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" letter-spacing="1">INPUT GRAD</text>
+      <text x="864" y="211" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" letter-spacing="1">NF4 TILES</text>
+      <text x="1059" y="54" text-anchor="middle" fill="#aeb5bc" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" letter-spacing="1">ONE TILE AT A TIME</text>
+  </g>
+</svg>

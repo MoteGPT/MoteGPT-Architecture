@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title description">
+  <title id="title">MoteEval</title>
+  <desc id="description">Two illustrative matched task IDs change in opposite directions between the baseline and tuned models: one gain and one loss.</desc>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="#111315" stroke="#41464c" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="52" y="79" fill="#aeb5bc" font-family="Consolas, Menlo, monospace" font-size="18" letter-spacing="3.2">PAIRED EVALUATION</text>
+    <text x="49" y="158" fill="#f3f5f7" font-size="72" font-weight="700" letter-spacing="-2.5">MoteEval</text>
+    <text x="52" y="207" fill="#aeb5bc" font-size="24">See which answers improved, and which regressed.</text>
+  </g>
+  <path d="M804 62H1150M804 96H1150M804 130H1150M804 164H1150M804 198H1150M804 62V198M842 62V198M880 62V198M918 62V198M956 62V198M994 62V198M1032 62V198M1070 62V198M1108 62V198M1146 62V198" fill="none" stroke="#23272b" stroke-width="1"/>
+  <g font-family="Consolas, Menlo, monospace" fill="#aeb5bc" font-size="14">
+    <text x="810" y="82" letter-spacing="1.5">ID</text>
+    <text x="887" y="82" letter-spacing="1.5">BASE</text>
+    <text x="984" y="82" letter-spacing="1.5">TUNED</text>
+    <text x="810" y="124">01</text><text x="810" y="171">02</text>
+    <path d="M875 119H1046M875 165H1046" fill="none" stroke="#565e65" stroke-width="2"/>
+    <g stroke-width="2">
+      <circle cx="904" cy="119" r="12" fill="#111315" stroke="#aeb5bc"/>
+      <circle cx="1007" cy="119" r="12" fill="#f3f5f7" stroke="#f3f5f7"/>
+      <circle cx="904" cy="165" r="12" fill="#f3f5f7" stroke="#f3f5f7"/>
+      <circle cx="1007" cy="165" r="12" fill="#111315" stroke="#aeb5bc"/>
+    </g>
+    <path d="m1001 119 4 4 8-9m-115 51 4 4 8-9" fill="none" stroke="#111315" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1071" y="124" fill="#f3f5f7" letter-spacing="1">GAIN</text>
+    <text x="1071" y="171" letter-spacing="1">LOSS</text>
+  </g>
+</svg>

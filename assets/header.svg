@@ -1,14 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title description">
   <title id="title">MoteGPT Architecture</title>
-  <desc id="desc">Research and engineering for small language models on modest hardware.</desc>
-  <rect x="0.5" y="0.5" width="1199" height="259" rx="18" fill="#111315" stroke="#41464c"/>
-  <g stroke="#30353a" stroke-width="1" fill="none"><path d="M800 35v190M850 35v190M900 35v190M950 35v190M1000 35v190M1050 35v190M1100 35v190M1150 35v190"/><path d="M800 45h350M800 95h350M800 145h350M800 195h350M800 225h350"/></g>
-  <g fill="none" stroke="#e9edf0" stroke-width="3" stroke-linecap="square" stroke-linejoin="miter">
-   <rect x="850" y="95" width="50" height="50" rx="3"/><rect x="950" y="45" width="50" height="50" rx="3"/><rect x="950" y="145" width="50" height="50" rx="3"/><rect x="1050" y="95" width="50" height="50" rx="3"/>
-   <path d="M900 120h25V70h25M925 120v50h25M1000 70h25v50h25M1000 170h25v-50"/>
+  <desc id="description">Source index for small language models. Eight module terminals connect to a common catalogue node.</desc>
+  <rect x=".5" y=".5" width="1199" height="259" rx="18" fill="#111315" stroke="#41464c"/>
+  <g fill="none" stroke="#30353a" stroke-width="1">
+    <path d="M800 35v190m50-190v190m50-190v190m50-190v190m50-190v190m50-190v190m50-190v190m50-190v190"/>
+    <path d="M800 55h350m-350 50h350m-350 50h350m-350 50h350"/>
   </g>
-  <circle cx="925" cy="120" r="5" fill="#e9edf0"/><circle cx="1025" cy="120" r="5" fill="#e9edf0"/>
-  <text x="52" y="79" fill="#aeb5bc" font-family="Arial, sans-serif" font-size="18" letter-spacing="3">ENGINEERING / RESEARCH</text>
-  <text x="49" y="158" fill="#f3f5f7" font-family="Arial, sans-serif" font-weight="700" font-size="75" letter-spacing="-3">MoteGPT</text>
-  <text x="52" y="207" fill="#aeb5bc" font-family="Arial, sans-serif" font-size="25">Small language models for ordinary hardware.</text>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="52" y="79" fill="#aeb5bc" font-size="18" letter-spacing="3">RESEARCH / SOURCE INDEX</text>
+    <text x="49" y="158" fill="#f3f5f7" font-size="68" letter-spacing="-2.5" font-weight="700">MoteGPT Architecture</text>
+    <text x="52" y="207" fill="#aeb5bc" font-size="25">Small language models for ordinary hardware.</text>
+  </g>
+  <g fill="none" stroke="#aeb5bc" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M834 89v82m54-82v82m54-82v82m54-82v82M834 130h239"/>
+    <g fill="#111315" stroke="#f3f5f7">
+      <rect x="824" y="69" width="20" height="20" rx="2"/><rect x="824" y="171" width="20" height="20" rx="2"/>
+      <rect x="878" y="69" width="20" height="20" rx="2"/><rect x="878" y="171" width="20" height="20" rx="2"/>
+      <rect x="932" y="69" width="20" height="20" rx="2"/><rect x="932" y="171" width="20" height="20" rx="2"/>
+      <rect x="986" y="69" width="20" height="20" rx="2"/><rect x="986" y="171" width="20" height="20" rx="2"/>
+      <rect x="1073" y="103" width="54" height="54" rx="5"/>
+      <path d="M1088 120h24m-24 10h24m-24 10h16"/>
+    </g>
+  </g>
+  <g fill="#f3f5f7"><circle cx="834" cy="130" r="3.5"/><circle cx="888" cy="130" r="3.5"/><circle cx="942" cy="130" r="3.5"/><circle cx="996" cy="130" r="3.5"/></g>
 </svg>

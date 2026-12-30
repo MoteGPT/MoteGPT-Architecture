@@ -1,70 +1,44 @@
-![MoteGPT Architecture](assets/header.svg)
+# ![MoteGPT Architecture](assets/header.svg)
 
-[Русская документация](README-RU.md) · [Architecture](docs/architecture.md) · [Validation policy](docs/validation.md) · [Project history](docs/project-history.md)
+**English** · [Русский](README-RU.md)　 /　 [Architecture notes](docs/architecture.md) · [Windows launcher](docs/launcher.md) · [Validation policy](docs/validation.md)
 
-MoteGPT is an independent small-language-model project. The problem we work on is straightforward: useful language understanding and generation should not depend on expensive hardware. Our research focuses on the cost of training, adapting and running compact models, especially for Russian-language use.
+MoteGPT studies how to train, adapt and run small language models on ordinary hardware, with a focus on Russian. This repository puts the native decoder and seven independent research modules in one checkout. Each can be inspected and checked on its own; together they are a source collection, not a released model.
 
-This repository is the source catalogue and integration point. Each component is also maintained as a separate repository. The `modules/` directory contains the same source snapshots, so one clone is enough to inspect the entire architecture.
+## Run the CPU checks on Windows
 
-**Current scope:** private source review. No pretrained 1B/3B model, model weights, training datasets, tokenizer assets or benchmark answers are distributed here. Research modules are not automatically enabled in the native architecture.
+Double-click **`MoteGPT.cmd`** in the project folder. Use Windows x64 with 64-bit Python 3.11 or 3.12. On first launch the script verifies the source inventory, creates `.mote\venv` and downloads pinned CPU dependencies. Later runs reuse the environment. Live mode shows the active check, its output and elapsed time, then a summary for each module.
 
-## Windows: one-command source check
+```powershell
+.\MoteGPT.cmd live                       # Full CPU suite; same as double-click
+.\MoteGPT.cmd live --module MoteTrain    # One module
+.\MoteGPT.cmd doctor                     # Inspect the setup without downloading
+.\MoteGPT.cmd check --plain --strict     # Fail if optional C checks are skipped
+```
 
-Double-click **MoteGPT.cmd**, or run `.\MoteGPT.cmd live` from PowerShell. Requires 64-bit x86 Python 3.11 or 3.12. On first run it creates a local virtual environment, installs pinned CPU dependencies and tests all eight source snapshots. A second run reuses that environment. No GitHub credentials, weights or datasets are requested. GCC (64-bit MinGW-w64 on Windows) also enables the compiled CPU kernel checks; a missing compiler is reported, not installed.
+For compiled checks, put 64-bit MinGW-w64 GCC on `PATH`. Without it, the portable checks still run and missing C coverage is marked **PARTIAL**. The launcher does not use a GPU or fetch model assets. [Offline setup, exit codes and exact coverage →](docs/launcher.md)
 
-See [launcher commands, exit codes and test scope](docs/launcher.md).
+## Choose a module
 
-## Design
+The first column opens the snapshot included here. The last opens its standalone repository.
 
-| Layer | Component | Responsibility |
+| Source snapshot | What to inspect | Repository |
 | :-- | :-- | :-- |
-| Model | [Native / Nexus](modules/MoteGPT-Native) | Decoder, attention, local windows, recurrent block execution and native training/adapter paths |
-| Adaptation | [LoRA](modules/MoteGPT-Native/docs/LoRA.md), [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md) | Low-rank updates, native NF4, parameter and checkpoint validation |
-| Training | [MoteTrain](modules/MoteTrain) | Tiled NF4 frozen projection and input-gradient primitives |
-| Inference | [MoteDirect](modules/MoteDirect) | CPU packed INT4/NF4 projection research |
-| Reasoning | [MoteReason](modules/MoteReason) | Shared repeated blocks and explicit bounded computation |
-| Memory | [MoteMemory](modules/MoteMemory) | Parameter-matched hashed conditional memory |
-| Adaptation research | [MoteGPT-PEFT-Research](modules/MoteGPT-PEFT-Research) | Shared-prefix VJP and activation-sketch retention experiments |
-| Data curriculum | [MoteFrontier](modules/MoteFrontier) | Verifiable synthetic curriculum selection and controlled adaptation |
-| Evaluation | [MoteEval](modules/MoteEval) | Independent scoring and base/candidate comparisons |
+| [Native / Nexus](modules/MoteGPT-Native) | Causal decoder, grouped attention, recurrent execution and [LoRA](modules/MoteGPT-Native/docs/LoRA.md) / [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md). | [Repo ↗](https://github.com/MoteGPT/MoteGPT-Native) |
+| [MoteTrain](modules/MoteTrain) | Tiled NF4 projection and its input gradient for frozen weights on CPU. | [Repo ↗](https://github.com/MoteGPT/MoteTrain) |
+| [MoteDirect](modules/MoteDirect) | Packed INT4/NF4 CPU projections for decoding one token at a time. | [Repo ↗](https://github.com/MoteGPT/MoteDirect) |
+| [MoteReason](modules/MoteReason) | Shared blocks with a fixed number of passes on synthetic graph tasks. | [Repo ↗](https://github.com/MoteGPT/MoteReason) |
+| [MoteMemory](modules/MoteMemory) | Hashed suffix memory vs. dense and n-gram baselines in small byte-level models. | [Repo ↗](https://github.com/MoteGPT/MoteMemory) |
+| [PEFT Research](modules/MoteGPT-PEFT-Research) | PrefixVJP reuses a shared prefix; Anchor studies which adapter changes a local penalty can constrain. | [Repo ↗](https://github.com/MoteGPT/MoteGPT-PEFT-Research) |
+| [MoteFrontier](modules/MoteFrontier) | Generation, verification and difficulty-based selection of synthetic curriculum tasks. | [Repo ↗](https://github.com/MoteGPT/MoteFrontier) |
+| [MoteEval](modules/MoteEval) | Strict answer parsing and paired comparisons on Russian-language tasks. | [Repo ↗](https://github.com/MoteGPT/MoteEval) |
 
-## Repository structure
+## Read the results
 
-```text
-MoteGPT-Architecture/
-  assets/          visual identity
-  docs/            technical notes and validation policy
-  modules/         self-contained source snapshots and their READMEs
-  MODULES.json     file counts and reproducible content hashes
-  tools/           integrity verification for these snapshots
-```
+**Verified on Windows CPU:** all 8 modules passed their 14 registered check groups, including the 3 compiled C kernels, using an existing Python environment. This run tested source behavior on bounded inputs, not a fresh dependency install, model quality or all eight methods working in the same decoder.
 
-```bash
-python tools/verify_modules.py
-```
+- **Kernels:** compare MoteTrain and MoteDirect against their numerical references on the documented shapes. Bytes used by packed weights do not measure total RAM; a faster projection need not speed up a whole training step.
+- **Model experiments:** an n-gram control beat MoteMemory in its recorded byte-model experiment. MoteReason used a known graph depth; confidence alone did not route reliably. None of the eight MoteFrontier R2 candidates passed the quality gate.
 
-That command verifies the included module files against the catalogue's exact inventory and hashes. For a method-specific check or installation, follow the README in its module. There is deliberately no command that turns all research fixtures on in a real model.
+To check just the snapshot inventory and content hashes, run `python tools/verify_modules.py` against [MODULES.json](MODULES.json). For full native training, the original hash-pinned assets must be supplied separately.
 
-## What the evidence says
-
-- Native/Nexus provides the original model and adaptation research paths, including grouped attention and checkpoint contracts. Full original training requires separately supplied, hash-pinned assets.
-- MoteTrain and MoteDirect target CPU efficiency on supported projection shapes. Isolated kernel results and compressed persistent weight sizes are not complete-model memory or speed measurements.
-- MoteMemory and MoteReason demonstrate specific tiny-model mechanisms. Neither establishes general language reasoning improvement. The stronger conventional n-gram baseline and the failed confidence-only routing controls are documented.
-- The tested MoteFrontier self-improvement candidates failed their quality gate. They remain experiments rather than defaults.
-
-The next larger model target is original pretraining around 1B parameters, with a possible scale-up to 3B. That work requires validated data, measured compute budgets and independently evaluated checkpoints. No leaderboard ranking is claimed.
-
-## Module repositories
-
-| Repository | Source |
-| :-- | :-- |
-| [MoteGPT-Native](https://github.com/MoteGPT/MoteGPT-Native) | Native model and Nexus |
-| [MoteTrain](https://github.com/MoteGPT/MoteTrain) | Training kernels |
-| [MoteDirect](https://github.com/MoteGPT/MoteDirect) | Packed inference kernels |
-| [MoteReason](https://github.com/MoteGPT/MoteReason) | Recurrent computation research |
-| [MoteMemory](https://github.com/MoteGPT/MoteMemory) | Conditional memory research |
-| [MoteGPT-PEFT-Research](https://github.com/MoteGPT/MoteGPT-PEFT-Research) | Adapter research |
-| [MoteFrontier](https://github.com/MoteGPT/MoteFrontier) | Curriculum and self-improvement research |
-| [MoteEval](https://github.com/MoteGPT/MoteEval) | Evaluation infrastructure |
-
-This collection is private pending source and licensing review. There is no new license grant; third-party methods and dependencies retain their respective attribution and licenses.
+This private source review contains no weights, tokenizer, datasets or benchmark answers and grants no new license. Third-party terms still apply. Pretraining a model of around 1B parameters, with a possible scale-up to 3B, is a project goal, not a released checkpoint or leaderboard result. [Project history →](docs/project-history.md)

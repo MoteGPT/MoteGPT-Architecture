@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title description">
+<title id="title">MoteMemory</title>
+<desc id="description">Suffixes of two, three and four bytes feed a gated residual.</desc>
+<rect x="1" y="1" width="1198" height="258" rx="18" fill="#111315" stroke="#41464c" stroke-width="2"/>
+<path d="M805 50v160M839 50v160M873 50v160M907 50v160M941 50v160M975 50v160M1009 50v160M1043 50v160M1077 50v160M1111 50v160M1145 50v160M796 60h358M796 88h358M796 116h358M796 144h358M796 172h358M796 200h358" fill="none" stroke="#24282c" stroke-width="1"/>
+<g font-family="Segoe UI, Arial, Helvetica, sans-serif">
+<text x="52" y="79" font-weight="600" font-size="18" letter-spacing="3.2" fill="#aeb5bc">CONDITIONAL MEMORY</text>
+<text x="49" y="158" font-weight="700" font-size="72" letter-spacing="-2.5" fill="#f3f5f7">MoteMemory</text>
+<text x="52" y="207" font-size="24" fill="#aeb5bc">A four-byte context, three hashed lookups.</text>
+<g fill="none" stroke="#aeb5bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M890 79h42q10 0 10 10v32q0 10 10 10h34M890 131h96M890 183h42q10 0 10-10v-32q0-10 10-10h34"/><path d="m980 126 6 5-6 5"/></g>
+<g fill="#191c1f" stroke="#aeb5bc" stroke-width="2"><rect x="811" y="61" width="77" height="36" rx="7"/><rect x="811" y="113" width="77" height="36" rx="7"/><rect x="811" y="165" width="77" height="36" rx="7"/><rect x="991" y="104" width="142" height="54" rx="8"/></g>
+<g fill="#f3f5f7" text-anchor="middle" font-weight="600"><g font-size="16"><text x="849" y="85">2-byte</text><text x="849" y="137">3-byte</text><text x="849" y="189">4-byte</text></g><text x="1062" y="139" font-size="19">Gate + project</text></g>
+</g>
+</svg>

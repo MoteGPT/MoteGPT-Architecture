@@ -1,23 +1,42 @@
 # MoteReason
 
-Shared recurrent blocks for small-model research. The pointer experiment trains a 28,800-parameter neural model on synthetic 16-symbol graph composition. The effort controller reuses frozen parameters and executes a third pass for selected rows.
+![Effort router: two passes for every row, then a third pass for selected rows.](assets/card.svg)
 
-## Run
+How much work should a small model spend following a chain? MoteReason separates two questions: can a shared block learn to follow pointers, and can it skip a pass when the requested depth is already known?
+
+[Pointer model](pointer/pointer.py) · [Effort router](effort/effort.py) · [Architecture index](https://github.com/MoteGPT/MoteGPT-Architecture)
+
+| Experiment | What changes | Control |
+|---|---|---|
+| Pointer (P1) | A 28,800-parameter model follows 1 or 3 edges on synthetic 16-symbol graphs. Each hop reuses the same learned block. | A fixed two-pass model sees the same graphs and hop labels, with the same average block-call budget. |
+| Effort (R1) | Frozen P1 weights run two passes on all rows, then a third pass on selected rows. | Fixed depth, random selection and confidence-based selection. |
+
+## Run from source
+
+From the repository root, install the pinned dependencies and run the checks that need no saved weights:
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 cd pointer
-python -B -m unittest -v test_pointer test_predict
-python -B pointer.py --out results
-```
-
-Routing-only source smoke (NumPy, no checkpoint):
-
-```bash
-cd effort
+python -B -m unittest -v test_pointer test_predict.PredictTests.test_reject_malformed
+cd ../effort
 python -B -m unittest -v test_source
 ```
 
-The archived effort fixture hit 4,096/4,096 graph answers on each of two seeds at 2.5 passes rather than 3. This was an **explicit requested-hop router**, not an automatic reasoning controller. Confidence-only routing failed to improve over the random control. No language-model or GPU benefit has been established. Original frozen-weight replay tests are retained in `effort/tests.py`; release checkpoints are not shipped. The source smoke tests routing and call counts with a deterministic non-neural fixture, not trained-model accuracy.
+The pointer tests check shared gradients, call counts and invariance to table order. The router test uses a deterministic, non-neural stand-in: it checks which rows get a third pass, not answer accuracy.
 
-Source: MoteGPT NEXT P1 and Frontier Lab R1. Independent original project research; no license grant is added here.
+To train the pointer and run its prediction tests, start **again from the repository root**. The `pointer_results` directory must not already exist. The trainer creates it where the prediction tests expect it.
+
+```bash
+cd pointer
+python -B pointer.py --out pointer_results
+python -B -m unittest -v test_predict
+```
+
+## What the routing result means
+
+In the archived effort experiment, the **requested-depth** router answered **4,096/4,096** graphs on each of two seeds at **2.5 block calls per row**, compared with three for fixed depth. The hop count was an input. Confidence alone did not beat random routing. Fewer block calls here do not establish lower wall-clock latency or better language-model reasoning.
+
+The [frozen-weight replay tests](effort/tests.py) are retained for users with the original fixture. Checkpoints are not distributed. Source: MoteGPT NEXT P1 and Frontier Lab R1.
+
+No license grant is added in this source snapshot.
