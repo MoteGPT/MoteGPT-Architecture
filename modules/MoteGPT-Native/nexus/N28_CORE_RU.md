@@ -1,0 +1,45 @@
+# MoteGPT Next N28 Core — BankTiles v1, экспериментальный отдельный backend
+
+Родитель: точная запечатанная N26-R2 source-only, SHA-256 `f0a1ab7cdea844086a16d3ec64cb1d0f805aa18ff0ce6e0d176c6ef22df36e2c`. N27 — отдельный companion, не переписан и не входит в этот core release. Все 270 оригинальных source files сохранены. N24, N25, N26-R2, N27, Windows и веса не менялись. **Никакого реального обученного N28 чекпоинта; проверены CPU синтетические fixtures, не фактическая GPU, скорость, RAM/VRAM, интеллект или качество.**
+
+## Выбор
+
+| Профиль | Суть |
+|---|---|
+| Обычный `dense-n24` (по умолчанию) | Старое обучение и исторические config/receipt без backend поля; N24/N25/N26 ordinary dense exact resume остаётся прежним |
+| `stripe-target-kl-cpu-v1` | Ровно прежний N25 StripeCE: tiled tied vocab, CPU FP32; прежний profile и checkpoint receipt не изменены |
+| `banktiles-cpu-fp32-v1` | Новый явный source-tiled associative read, CPU FP32. Работает только с обычным NLL + локальным KL anchor, original dense vocab. Режимы head/LoRA/QLoRA; canonical head/bank/weights; не W8, derived-inference, BF16, CUDA или GPU |
+
+Выбирать **не более одного** `--train-backend`. Для BankTiles использовать `--bank-tile 512 --bank-ambiguity reject` (strict default) либо отдельно явно `--bank-ambiguity dense-fallback`. `--stripe-tile` нельзя совмещать с BankTiles; пять aux целей запрещены; никакого joint Stripe/Bank/Tempo/CollisionGate обучения. Standalone NF4 preparation не принимает новый train backend. Опции `--bank-tile` и `--bank-ambiguity` только у BankTiles.
+
+## Математика и два guard
+
+BankTiles заменяет только head associative read [heads,Q,N] глобальным tiled softmax/aggregate по источнику, pointer max/entropy/copy-target mass и точным в вещественной арифметике первым VJP через queries/keys/values и lexical biases. Causal/mixed/source-first/role/previous-token masks, pointer gate, dense vocab и исходный optimizer engine сохраняются. Метка входит исключительно в target copy mass. Все плитки учитываются; не top-k, не независимые softmax.
+
+N28 v1 усилен по сравнению со standalone BankTiles v0:
+
+1. **Peak ambiguity.** Независимое ревью обнаружило случай, когда математически симметричный pointer peak меняет native max-subgradient из-за FP32 округления. Консервативная проверка gap относительно score/normalization error учитывает только видимые ключи и причинную позицию, а не будущую длину. Неоднозначные максимумы не выбираются молча; пустые/единственные позиции и неиспользуемые pointer summaries исключены из max guard.
+2. **Admitted dot-product domain для каждого чтения**, включая latent-only и no-source. Оценка `2γ_(D+8)·(||q||·max_visible||k||)/√D + rounding/bias allowance`; бюджет абсолютного score perturbation 0.002. Для softmax относительная чувствительность порядка exp(2δ)−1; это консервативный screening, не универсальная формальная гарантия любой CPU kernel. Сильно коррелированные logits при масштабе q/k~1000 были специально проверены и отказаны. Нормы запрещённых/будущих ключей не участвуют.
+3. **VJP finite safety.** До глобальной суммы маскируются запрещённые probability adjoints даже при переполнении от causally invisible конечного V; видимый nonfinite adjoint/градиент вызывает отдельный отказ, partial grads и CPU RNG восстановлены. После начатого backward **не переключаемся на dense**.
+
+Strict `reject`: при любом forward guard нет optimizer update для этого logical step; сохраняется последняя целая транзакция, очищаются partial gradients, восстанавливается CPU RNG. `dense-fallback`: при forward guard до любого backward исходный **полный NexusHead.loss_projected** пересчитывает весь исходный query chunk, включая ранние latent hops и dense pointer/vocab. Сначала освобождается traceback отвергнутого tiled forward. Это может потребовать обычную native память — **нет универсального bounded peak memory или bit-exact dense-equivalence для tiled пути**. Fallback никогда не прячется: используется обязательный usage receipt. STOP опрашивается перед fallback, в каждой плитке и в исходном engine перед optimizer. Выбор другого профиля во время resume запрещён.
+
+## Exact resume, provenance и наблюдение
+
+Запись BankTiles в checkpoint и preflight фиксирует backend/tile/ambiguity, guard profile/score budget, CPU FP32/highest/no-autocast, точную строку Torch и intra-op threads, OS/machine/CPU capability, MKLDNN availability/enabled, deterministic flag, interop threads, SHA конфигурации сборки Torch, SHA исходной N26, SHA bank kernel и dependency set. Runtime сверяется до реальных данных/optimizer и при save/load. Это **exact matching profile на неизменном окружении**, не обещание побитового переноса между CPU/BLAS/другими системными настройками. У Stripe старый receipt не меняется. Dense checkpoints с отсутствующим backend полем не становятся BankTiles.
+
+`--resume` должен совпадать с сохранённым профилем; preflight формирует сохранённые флаги, не принимает новые выборы tile/ambiguity. Явный новый warm-start dense↔BankTiles загружает только веса, создаёт новый optimizer/счётчик; direct или известное записанное Stripe↔Bank ancestry к другому экспериментальному backend запрещено. N28 записывает известную Bank/Stripe ancestry транзитивно при дальнейших warm-start; отсутствие поля у старых многошаговых исторических чекпоинтов не доказывает отсутствие неизвестной истории.
+
+Опциональная `--telemetry`: header содержит профиль; committed observation содержит только cumulative dispatch решений успешных шагов (tiled/fallback/ambiguous_rows/conditioning_rows; включая remat и повторные вызовы, **не уникальные строки**). При STOP/guard/nonfinite-backward separate `aborted_step_dispatch` не засчитывается в шаги/токены. Terminal reason различает guard и nonfinite VJP. `nexus.status` и verified health показывают профиль/observations; если telemetry off, консоль всё равно показывает committed и aborted counts. Эти counts не измеряют RAM/VRAM.
+
+Tempo intentionally остаётся в отдельном проверенном **N26-R2** checkout, с его точными source/optimizer/binding receipts. N28 не перепривязывает Tempo train/resume/chat/export к новому manifest. В N28 production Tempo CLI отказывается до запуска; direct frozen-anchor loader/VJP/Tempo decode/export guard не принимает BankTiles-trained или записанную Bank-derived ancestry. Обычный chat с BankTiles adapter использует неизменную dense-head inference (не утверждает ускорение inference). N28 не заменяет N26 во всех режимах.
+
+## Функциональные результаты
+
+- 47 primitive FP32/64 cases, finite-difference VJP, симметричные пиковые tie/near-tie отказы и численный домен. FP32 max Δoutput4.77e−7 / VJP9.54e−7, FP64 ~1e−15. Коррелированные ill-conditioned latent-only/absent-summary отклонены; огромный причинно невидимый конечный value не создаёт NaN VJP, видимый nonfinite отклонён, запрещённый future key не влияет на guard.
+- Реальная геометрия logical bank L=16384,N=16383,H4,Q32,D64,tile512 на синтетических активациях: случайный и контролируемый nonambiguous банк/actual canonical NexusHead depth2 прошли dispatch+saved-tensors proof без [H,Q,N]/[Q,N]. Отдельная score matrix 8,388,096→262,144 B, pointer 2,097,024→65,536 B (~32× каждая). Full bank/градиенты/вокаб и другие буферы неизбежны; при dense fallback полной матрицы guard не гарантирует экономию. Текущий train CLI имеет собственный предел context≤8192; выше — проверка геометрии головы, не фактическое обучение 16K.
+- 10 реальных engine CPU tiny optimizer сравнения (head/LoRA/QLoRA × all/source/mixed/source-first/глубины/remat и segmented context2061): max loss Δ4.77e−7, grad Δ4.11e−8, AdamW param Δ2.60e−6; simulated frozen source неизменен.
+- Фактический **N28 train CLI** с QA-маркированными synthetic Tiny weights/данными: все три режима smoke, grounded-v4 2 шага непрерывно vs 1→resume2 — точный весь saved payload/optimizer/sampler (15 assistant targets каждый). Forced tie explicit original dense fallback bit-exact во всех трёх режимах, по 2 наблюдавшихся вызова включая remat; STOP после частичного VJP второго шага сохраняет step1, aborted usage отдельно. Strict guard после успешного шага и отдельный nonfinite backward refusal сохраняют только последний целый шаг. Ill-conditioned no-source aggregate dense fallback совпал с native dense. Actual masked-tail and numerical guard regressions passed.
+- Исторический exact N26 dense и Stripe fixture fresh→resume N28 совпал со своим непрерывным N26 контролем; inherited N24/N25 Stripe/dense CLI, 59 core regressions, независимо проверенные legacy preflight/profile paths остаются совместимы. Не утверждаем portable exact across hardware, реального GPU, sustained quality или speed.
+
+См. `nexus/test_banktiles_kernel.py` и `nexus/test_banktiles_integration.py`; воспроизведение `python -B -m nexus.test_banktiles_kernel`, `python -B -m nexus.test_banktiles_integration --baseline /path/to/exact-N26-R2-source-release` с отдельным writable TMPDIR. Предлагаемые реальные команды получить только через проверенные source manifests + N28 doctor, CPU minimal stage и явно выбранный backend. При отсутствующих независимых pinned weights/corpus preflight остаётся BLOCKED. No stable promotion.

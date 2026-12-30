@@ -1,0 +1,22 @@
+# Local experiments and assets
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+*.pem
+*.key
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.ckpt
+*.npy
+*.npz
+*.bin
+*.parquet
+*.log
+runs/
+checkpoints/
+datasets/

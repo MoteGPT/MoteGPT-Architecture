@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
+  <title id="title">MoteGPT Architecture</title>
+  <desc id="desc">Research and engineering for small language models on modest hardware.</desc>
+  <rect x="0.5" y="0.5" width="1199" height="259" rx="18" fill="#111315" stroke="#41464c"/>
+  <g stroke="#30353a" stroke-width="1" fill="none"><path d="M800 35v190M850 35v190M900 35v190M950 35v190M1000 35v190M1050 35v190M1100 35v190M1150 35v190"/><path d="M800 45h350M800 95h350M800 145h350M800 195h350M800 225h350"/></g>
+  <g fill="none" stroke="#e9edf0" stroke-width="3" stroke-linecap="square" stroke-linejoin="miter">
+   <rect x="850" y="95" width="50" height="50" rx="3"/><rect x="950" y="45" width="50" height="50" rx="3"/><rect x="950" y="145" width="50" height="50" rx="3"/><rect x="1050" y="95" width="50" height="50" rx="3"/>
+   <path d="M900 120h25V70h25M925 120v50h25M1000 70h25v50h25M1000 170h25v-50"/>
+  </g>
+  <circle cx="925" cy="120" r="5" fill="#e9edf0"/><circle cx="1025" cy="120" r="5" fill="#e9edf0"/>
+  <text x="52" y="79" fill="#aeb5bc" font-family="Arial, sans-serif" font-size="18" letter-spacing="3">ENGINEERING / RESEARCH</text>
+  <text x="49" y="158" fill="#f3f5f7" font-family="Arial, sans-serif" font-weight="700" font-size="75" letter-spacing="-3">MoteGPT</text>
+  <text x="52" y="207" fill="#aeb5bc" font-family="Arial, sans-serif" font-size="25">Small language models for ordinary hardware.</text>
+</svg>

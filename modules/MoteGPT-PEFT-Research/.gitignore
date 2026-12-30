@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.npz
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.so
+*.log
+.venv/
+results/
+run*/
+.env
+*.jsonl

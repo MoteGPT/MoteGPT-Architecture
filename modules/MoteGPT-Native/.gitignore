@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.log
+.env
+.env.*
+runs/
+micro_runs/
+nexus/quantized/
+nexus/production_rc_v2/
+nexus/flat_n30/
+continuation_data/
