@@ -50,4 +50,4 @@ This checks next-token loss and gradient flow at random initialization. It does 
 - **N30 memory accounting:** the [N30 notes](nexus/N30_QUICKSTART_RU.md) calculate 132 to 36 MiB for selected saved boundary inputs. This is not a measurement of peak system RAM or VRAM. The adapter code does not establish a full-model CUDA speedup.
 - **Provenance:** [SOURCE_MANIFEST.json](SOURCE_MANIFEST.json) pins the selected original files. It is not the RC5 release manifest. Tokenizers, trained weights, checkpoints, data, private logs and reports are omitted; historical data acquisition, remote-teacher and UI scripts are outside this checkout.
 
-Private source distribution. The archive contained no project license; this repository adds no license grant. Third-party terms and attributions still apply.
+Source distribution. The archive contained no project license; this repository adds no license grant. Third-party terms and attributions still apply.

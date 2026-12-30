@@ -41,4 +41,4 @@ All eight modules are included locally. No separate repositories need to be clon
 
 To check just the snapshot inventory and content hashes, run `python tools/verify_modules.py` against [MODULES.json](MODULES.json). For full native training, the original hash-pinned assets must be supplied separately.
 
-This private source review contains no weights, tokenizer, datasets or benchmark answers and grants no new license. Third-party terms still apply. Pretraining a model of around 1B parameters, with a possible scale-up to 3B, is a project goal, not a released checkpoint or leaderboard result. [Project history →](docs/project-history.md)
+This public source distribution contains no weights, tokenizer, datasets or benchmark answers and grants no new license. Third-party terms still apply. Pretraining a model of around 1B parameters, with a possible scale-up to 3B, is a project goal, not a released checkpoint or leaderboard result. [Project history →](docs/project-history.md)
