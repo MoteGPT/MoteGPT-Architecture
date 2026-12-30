@@ -56,4 +56,23 @@ class Tests(unittest.TestCase):
             self.assertEqual(z[0]['source_digest'],z[1]['source_digest'])
             for c,d in zip(z[0]['cycles'],z[1]['cycles']):
                 for key in ('steps','rollouts','training_examples','replay_sha'):self.assertEqual(c[key],d[key])
+    def test_nonfinite_update_rollback(self):
+        m=Model(1);m.w[-1][0]=1e308
+        arrays=[a.copy() for a in m.w+m.m+m.v];step=m.step
+        with self.assertRaises(FloatingPointError):m.update([(0,1,1)])
+        self.assertEqual(step,m.step)
+        for a,b in zip(arrays,m.w+m.m+m.v):np.testing.assert_array_equal(a,b)
+        with self.assertRaises(ValueError):m.update([])
+        with self.assertRaises(ValueError):m.update([(0,1,1)],float('inf'))
+    def test_paired_identity(self):
+        from copy import deepcopy
+        m=Model(1);a=assess(m,splits()['test']);b=deepcopy(a)
+        b['old']['records'].reverse()
+        with self.assertRaises(ValueError):paired(a,b)
+    def test_capacity_import_isolated(self):
+        import evolve_r2
+        before=evolve_r2.vectors
+        import capacity_control
+        self.assertIs(evolve_r2.vectors,before)
+        self.assertTrue(callable(capacity_control.fit))
 if __name__=='__main__':unittest.main(verbosity=2)

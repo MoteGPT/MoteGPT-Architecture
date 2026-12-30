@@ -41,4 +41,13 @@ class NF4Tests(unittest.TestCase):
         with self.assertRaises(ValueError):DirectNF4(l)
         l=make(3,7,90);l.scales[0]=-1
         with self.assertRaises(ValueError):DirectNF4(l)
+    def test_runtime_does_not_own_model(self):
+        import gc,weakref
+        l=make(7,64,90);d=DirectNF4(l);ref=weakref.ref(l)
+        with torch.inference_mode():d.linear(l,torch.ones(64))
+        del l;gc.collect()
+        self.assertIsNone(ref())
+        self.assertEqual(len(d.stamps),0)
+        self.assertEqual(len(d.fallback.layers),0)
+        d.clear()
 if __name__=='__main__':unittest.main()

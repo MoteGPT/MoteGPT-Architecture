@@ -20,21 +20,28 @@ class DirectNF4:
         self.stamps=weakref.WeakKeyDictionary();self.direct_calls=0;self.fallback_calls=0
         for layer in self.fallback.layers:
             tensors=(layer.packed,layer.scales,layer.table)
-            if any(t.device.type!='cpu' or not t.is_contiguous() for t in tensors):raise ValueError('CPU contiguous packed only')
+            if any(type(t) is not torch.Tensor or t.is_inference() or t.requires_grad or t.device.type!='cpu' or not t.is_contiguous() for t in tensors):
+                raise ValueError('plain, frozen, versioned CPU contiguous packed tensors required')
             r,w=layer.out_features,layer.in_features
             if type(r)!=int or type(w)!=int or not 1<=r<=262144 or not 1<=w<=65536:raise ValueError('bad shape')
             nf4.validate(layer.packed,layer.scales,r,w)
             if layer.table.dtype!=torch.float32 or not torch.equal(layer.table,torch.tensor(nf4.CODE,dtype=torch.float32)):raise ValueError('canonical NF4 table required')
             self.stamps[layer]=self.stamp(layer)
+        # The zero-cache fallback only needs membership checks. Retaining its
+        # original strong layer sets here would keep every packed buffer alive
+        # after the caller disposes of a model but retains the request runtime.
+        self.fallback.layers=weakref.WeakSet(self.fallback.layers)
+        self.fallback.selected=weakref.WeakSet(self.fallback.selected)
     @staticmethod
     def stamp(layer):
         ts=(layer.packed,layer.scales,layer.table)
         return (layer.out_features,layer.in_features,tuple((id(t),t.data_ptr(),t._version,t.dtype,t.device,tuple(t.shape),t.stride()) for t in ts))
     def clear(self):self.fallback.clear()
     def linear(self,layer,x):
-        if not torch.is_inference_mode_enabled() or layer.training or x.requires_grad or torch.is_autocast_enabled('cpu') or x.device.type!='cpu' or x.dtype!=torch.float32:
+        if not torch.is_inference_mode_enabled() or layer.training or type(x) is not torch.Tensor or x.requires_grad or torch.is_autocast_enabled('cpu') or x.device.type!='cpu' or x.dtype!=torch.float32:
             raise ValueError('CPU FP32 inference-mode only')
-        if layer not in self.stamps or self.stamp(layer)!=self.stamps[layer]:raise ValueError('unbound or changed NF4 storage')
+        if layer not in self.stamps or any(type(t) is not torch.Tensor or t.is_inference() or t.requires_grad for t in (layer.packed,layer.scales,layer.table)) or self.stamp(layer)!=self.stamps[layer]:
+            raise ValueError('unbound or changed NF4 storage')
         r,w=layer.out_features,layer.in_features
         if x.ndim<1 or x.shape[-1]!=w:raise ValueError('input width')
         if x.numel()!=w:

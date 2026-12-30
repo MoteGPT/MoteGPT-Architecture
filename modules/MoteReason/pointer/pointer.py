@@ -3,7 +3,7 @@ A separate synthetic capacity control: no text, no claim of general reasoning.
 No solver in model forward; graph traversal used only in generator labels.
 """
 from __future__ import annotations
-import argparse, csv, hashlib, json, math, time
+import argparse, csv, hashlib, io, json, math, time, zipfile
 from pathlib import Path
 import numpy as np
 import torch
@@ -134,10 +134,33 @@ class PointerLoop(nn.Module):
 def save_model(model,path):
     np.savez(path,**{k:v.detach().contiguous().numpy() for k,v in model.state_dict().items()})
 
-def restore(path):
-    model=PointerLoop()
-    with np.load(path,allow_pickle=False) as z:
-        st=model.state_dict()
+def restore(path, expected_sha=None):
+    # Tiny P1 weights are ~120 KiB; inspect a bounded archive before decoding.
+    with Path(path).open('rb') as f:raw=f.read((1<<20)+1)
+    return restore_bytes(raw,expected_sha=expected_sha)
+
+
+def restore_bytes(raw, expected_sha=None):
+    if type(raw) is not bytes or len(raw)>1<<20:raise ValueError("checkpoint exceeds size limit")
+    if expected_sha is not None and sha(raw)!=expected_sha:raise ValueError("checkpoint digest mismatch")
+    model=PointerLoop();st=model.state_dict()
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries=archive.infolist()
+        if len(entries)!=len(st) or {e.filename for e in entries}!={k+'.npy' for k in st} or sum(e.file_size for e in entries)>1<<20:
+            raise ValueError("checkpoint archive members or sizes mismatch")
+        # A tiny NPZ can still declare an enormous ndarray in its internal
+        # NPY header. Check known geometry and exact payload before allocation.
+        for entry in entries:
+            v=st[entry.filename[:-4]]
+            with archive.open(entry) as member:
+                version=np.lib.format.read_magic(member)
+                if version==(1,0):reader=np.lib.format.read_array_header_1_0
+                elif version==(2,0):reader=np.lib.format.read_array_header_2_0
+                else:raise ValueError("unsupported NPY header version")
+                shape,_,dtype=reader(member,max_header_size=4096)
+                if shape!=tuple(v.shape) or dtype!=np.dtype(np.float32) or entry.file_size-member.tell()!=v.numel()*v.element_size():
+                    raise ValueError("checkpoint header geometry/dtype/payload mismatch")
+    with np.load(io.BytesIO(raw),allow_pickle=False) as z:
         if set(z.files)!=set(st):raise ValueError("checkpoint keys")
         d={}
         for k,v in st.items():

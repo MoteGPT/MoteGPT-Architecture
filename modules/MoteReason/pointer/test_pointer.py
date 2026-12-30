@@ -1,9 +1,10 @@
-import tempfile,unittest
+import hashlib,io,tempfile,unittest,zipfile
 from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
 from pointer import PointerLoop, graph_data, SYMBOLS, B, STEPS, save_model, restore
+from predict import load_pinned
 
 class PointerTests(unittest.TestCase):
     @classmethod
@@ -57,6 +58,32 @@ class PointerTests(unittest.TestCase):
                 l1,_=self.m(self.src,self.dst,self.start,self.hops)
                 l2,_=r(self.src,self.dst,self.start,self.hops)
                 torch.testing.assert_close(l1,l2,rtol=0,atol=0)
+    def test_checkpoint_bounded_and_pinned(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'weights.npz';save_model(self.m,p)
+            digest=hashlib.sha256(p.read_bytes()).hexdigest()
+            self.assertIsInstance(restore(p,expected_sha=digest),PointerLoop)
+            with self.assertRaises(ValueError):restore(p,expected_sha='0'*64)
+            p.write_bytes(b'0'*((1<<20)+1))
+            with self.assertRaises(ValueError):restore(p)
+            # Compressed archive with the correct names but oversized decoded contents.
+            with zipfile.ZipFile(p,'w',compression=zipfile.ZIP_DEFLATED) as z:
+                for k in self.m.state_dict():z.writestr(k+'.npy',b'0'*(1<<20))
+            self.assertLess(p.stat().st_size,1<<20)
+            with self.assertRaises(ValueError):restore(p)
+            # Even small, correctly named members can claim giant shapes.
+            # Both restoration and the public pinned predictor must fail before decoding.
+            for shape,dtype,payload in (((10**12,),'<f4',b''),((16,48),'|O',b''),((16,48),'<f4',b'0')):
+                with zipfile.ZipFile(p,'w',compression=zipfile.ZIP_DEFLATED) as z:
+                    for k,v in self.m.state_dict().items():
+                        b=io.BytesIO()
+                        if k=='embed.weight':
+                            np.lib.format.write_array_header_1_0(b,{'descr':dtype,'fortran_order':False,'shape':shape});b.write(payload)
+                        else:np.save(b,v.detach().numpy(),allow_pickle=False)
+                        z.writestr(k+'.npy',b.getvalue())
+                self.assertLess(p.stat().st_size,1<<20)
+                with self.assertRaises(ValueError):restore(p)
+                with self.assertRaises(ValueError):load_pinned(Path(d),hashlib.sha256(p.read_bytes()).hexdigest())
     def test_graph_split_and_labels(self):
         parts=graph_data();seen=set()
         self.assertEqual(len(parts[0]["src"]),B*STEPS)

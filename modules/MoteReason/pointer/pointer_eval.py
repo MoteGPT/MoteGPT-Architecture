@@ -95,9 +95,10 @@ def run(root,out):
             "rows":[]}
     for seed in SEEDS:
         d=root/f"query_loop-{seed}";p=d/"weights.npz"
-        digest=hashlib.sha256(p.read_bytes()).hexdigest();model=restore(p)
         original=json.loads((d/"RESULT.json").read_text())
-        if digest!=original["weight_sha"]:raise ValueError("weight digest mismatch")
+        digest=original["weight_sha"]
+        if not isinstance(digest,str) or len(digest)!=64:raise ValueError("invalid checkpoint digest")
+        model=restore(p,expected_sha=digest)
         rec={"seed":seed,"weight_sha":digest,"cases":{}}
         pred0=None
         for k,case in challenge.items():
@@ -109,7 +110,8 @@ def run(root,out):
             if k=="symbol_relabeling":
                 equiv=preds==names[np.arange(N)[:,None],pred0]
                 rec["symbol_equivariance_correct_by_hop"]=equiv.sum(0).tolist()
-        if hashlib.sha256(p.read_bytes()).hexdigest()!=digest:raise RuntimeError("changed input checkpoint")
+        with p.open("rb") as f:raw=f.read((1<<20)+1)
+        if len(raw)>1<<20 or hashlib.sha256(raw).hexdigest()!=digest:raise RuntimeError("changed input checkpoint")
         result["rows"].append(rec)
         print(json.dumps(rec,allow_nan=False),flush=True)
     out.write_text(json.dumps(result,indent=2,allow_nan=False))

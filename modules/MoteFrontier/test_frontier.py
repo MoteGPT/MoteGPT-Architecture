@@ -97,4 +97,29 @@ class Tests(unittest.TestCase):
                 self.assertEqual(f.check_rollouts(p,[t],5)["scores"][t["id"]],1)
                 with self.assertRaises(FileExistsError):f.rollout(p,"pool",5,server.server_port,"mock-oracle",701,3,10,"0"*64)
         finally:server.shutdown();server.server_close();thread.join()
+    def test_split_identity_preserved(self):
+        self.assertEqual(f.digest(self.data),"c4a332d599ef1b1dd5c07f0df9049920909dacaaacf28a29bc0450abaf93d3e5")
+    def test_stream_rollout_bound_and_exact_hash(self):
+        import hashlib
+        t=self.data["pool"][0]
+        rows=[dict(id=t["id"],sample=i,origin="local-model",run=meta(),response=t["answer"]) for i in range(5)]
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"r"
+            raw=("\r\n".join(f.canonical(row) for row in rows)+"\r\n").encode()
+            p.write_bytes(raw)
+            with patch.object(f,"read_snapshot",side_effect=AssertionError("must stream")):
+                self.assertEqual(f.check_rollouts(p,[t],5)["sha256"],hashlib.sha256(raw).hexdigest())
+            with patch.object(f,"ROLLOUT_MAX_ROW_BYTES",10):
+                with self.assertRaises(ValueError):f.check_rollouts(p,[t],5)
+            with patch.object(f,"SNAPSHOT_MAX_BYTES",5):
+                with self.assertRaises(ValueError):f.check_rollouts(p,[t],5)
+            with self.assertRaises(ValueError):f.check_rollouts(p,[],5)
+    def test_finite_number_and_strict_quota(self):
+        with self.assertRaises(ValueError):f.load_line('{"x":1e309}')
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            f.mock(p/"m","pool",5)
+            with self.assertRaises(ValueError):f.select(p/"m",p/"a",5,True,701,"frontier",True)
+            with self.assertRaises(ValueError):f.mock(p/"bad","pool",False)
+            self.assertFalse((p/"bad").exists())
 if __name__=="__main__":unittest.main()

@@ -13,4 +13,4 @@ MoteGPT-Architecture contains all eight modules from the private architecture re
 | [MoteReason](../modules/MoteReason) | 13 | `8bab8a8c74aafb78e557bbfe25d1c8c9fa8e1cbd` | `2f3fc6fd0e718dc35b479d8c4ac14d979e981d6a` |
 | [MoteTrain](../modules/MoteTrain) | 12 | `88753fa23a07a7aa816a2d2439b91d7835cdbe5c` | `4c52053a59cb3436e512ea69fce749a49eb677eb` |
 
-Total: 284 module files. Verify SHA-256 contents with `python tools/verify_modules.py`. Run the existing CPU check suite using `MoteGPT.cmd live` on Windows. The source consolidation does not establish integration into a single trained model.
+At consolidation: 284 module files. Later reviewed updates are reflected in the current `MODULES.json`; the source tree IDs above are historical. Verify SHA-256 contents with `python tools/verify_modules.py`. Run the existing CPU check suite using `MoteGPT.cmd live` on Windows. The source consolidation does not establish integration into a single trained model.

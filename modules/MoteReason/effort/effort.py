@@ -22,6 +22,17 @@ class Model:
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             infos=z.infolist()
             if len(infos)!=len(SHAPES) or {i.filename for i in infos}!={k+'.npy' for k in SHAPES} or sum(i.file_size for i in infos)>1<<20:raise ValueError("unexpected archive")
+            # Bound inner NPY geometry before np.load can allocate any array.
+            for info in infos:
+                expected=SHAPES[info.filename[:-4]]
+                with z.open(info) as member:
+                    version=np.lib.format.read_magic(member)
+                    if version==(1,0):reader=np.lib.format.read_array_header_1_0
+                    elif version==(2,0):reader=np.lib.format.read_array_header_2_0
+                    else:raise ValueError("unsupported NPY header version")
+                    shape,_,dtype=reader(member,max_header_size=4096)
+                    if shape!=expected or dtype!=np.dtype(np.float32) or info.file_size-member.tell()!=int(np.prod(expected))*np.dtype(np.float32).itemsize:
+                        raise ValueError("weight header geometry/dtype/payload mismatch")
         with np.load(io.BytesIO(raw),allow_pickle=False) as z:self.w={k:z[k].copy() for k in z.files}
         if set(self.w)!=set(SHAPES) or sum(x.size for x in self.w.values())!=28800 or any(x.shape!=SHAPES[k] or x.dtype!=np.float32 or not np.isfinite(x).all() for k,x in self.w.items()):raise ValueError("bad weights")
     def linear(self,x,k):return x@self.w[k+'.weight'].T
@@ -50,15 +61,17 @@ def route(logits, third_budget, policy='confidence', request=None):
     if policy=='confidence':score=1-softmax(logits).max(-1)
     elif policy=='requested-depth':
         if request is None or request.shape!=(n,) or request.dtype.kind not in 'iu' or not np.all(np.isin(request,[2,3])):raise ValueError("explicit requested depth 2/3")
-        score=(request==3).astype(float)
+        # All eligible rows are tied; preserve stable row order without sorting.
+        idx=np.flatnonzero(request==3)[:third_budget]
     else:raise ValueError("bad policy")
-    idx=np.argsort(-score,kind='stable')[:third_budget]
-    if policy=='requested-depth':idx=idx[score[idx]>0] # do not spend unnecessary calls
+    if policy=='confidence':idx=np.argsort(-score,kind='stable')[:third_budget]
     mask=np.zeros(n,dtype=bool);mask[idx]=True
     return mask
 
 def run(model,src,dst,start,request,third_budget,policy):
     if request.shape!=(len(src),) or request.dtype.kind not in 'iu' or not np.all(np.isin(request,[2,3])):raise ValueError("bad request")
+    if type(third_budget) is not int or not 0<=third_budget<=len(src):raise ValueError("bad budget")
+    if policy not in ('confidence','requested-depth'):raise ValueError("bad policy")
     s,k,v=model.prepare(src,dst,start,np.full(len(src),3,dtype=np.int64))
     s=model.step(model.step(s,k,v),k,v);low=model.logits(s)
     mask=route(low,third_budget,policy,request)

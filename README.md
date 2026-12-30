@@ -2,7 +2,7 @@
 
 **English** · [Русский](README-RU.md)　 /　 [Architecture notes](docs/architecture.md) · [Windows launcher](docs/launcher.md) · [Validation policy](docs/validation.md)
 
-MoteGPT studies how to train, adapt and run small language models on ordinary hardware, with a focus on Russian. MoteGPT-Architecture is the canonical source repository: the native decoder and seven independent research modules are included directly in one checkout. Each can be inspected and checked on its own; together they are a source collection, not a released model.
+MoteGPT studies how to train, adapt and run small language models on ordinary hardware, with a focus on Russian and English. MoteGPT-Architecture is the canonical source repository: the native decoder and seven independent research modules are included directly in one checkout. Each can be inspected and checked on its own; together they are a source collection, not a released model.
 
 ## Run the CPU checks on Windows
 
@@ -34,7 +34,7 @@ All eight modules are included locally. No separate repositories need to be clon
 
 ## Read the results
 
-**Verified on Windows CPU:** all 8 modules passed their 14 registered check groups, including the 3 compiled C kernels, using an existing Python environment. This run tested source behavior on bounded inputs, not a fresh dependency install, model quality or all eight methods working in the same decoder.
+**Verified on Windows CPU:** all 8 modules passed their 17 registered check groups, including the 3 compiled C kernels, using an existing Python environment. The launcher also passed 14 regression tests. [Hardening results](docs/source-hardening.md). This run tested source behavior on bounded inputs, not a fresh dependency install, model quality or all eight methods working in the same decoder.
 
 - **Kernels:** compare MoteTrain and MoteDirect against their numerical references on the documented shapes. Bytes used by packed weights do not measure total RAM; a faster projection need not speed up a whole training step.
 - **Model experiments:** an n-gram control beat MoteMemory in its recorded byte-model experiment. MoteReason used a known graph depth; confidence alone did not route reliably. None of the eight MoteFrontier R2 candidates passed the quality gate.

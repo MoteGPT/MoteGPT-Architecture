@@ -28,6 +28,10 @@ gcc -O3 -Wall -Wextra -Werror -fPIC -shared -ffp-contract=off -o nf4/nf4_direct.
 
 Both direct paths take CPU FP32 input, with scalar and AVX2 implementations. They are for inference, not training. Neither format is a GGUF loader or an NVFP4 interchange format.
 
+## Current validation hardening
+
+The shared incremental session retains only K/V storage on prefill, not the dead Q portion of a joined QKV projection; the causal mask is also reused across blocks. Packed INT4 loading validates the numeric NPY header's shape, dtype and member length before allocating arrays (NPY versions 1 and 2, as emitted by this artifact format). INT4 unpacking now writes nibbles directly into one signed destination. The zero-cache NF4 runtime uses weak layer membership: keeping the runtime object alive no longer retains the discarded model's packed buffers. These changes do not certify VRAM behaviour or full-model throughput.
+
 ## What was measured
 
 | Earlier byte-LM result | What the number describes |

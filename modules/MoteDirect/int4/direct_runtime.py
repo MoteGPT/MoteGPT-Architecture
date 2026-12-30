@@ -3,10 +3,9 @@ import ctypes as C
 from pathlib import Path
 import weakref
 import torch
-import torch.nn.functional as F
-from full_qad import PackedLinear, PackedEmbedding, packed_model, T
-from packed_cache import Session, embedding_rows
-from model_t1 import WIDTH, HEADS
+from full_qad import PackedLinear, PackedEmbedding, packed_model
+from packed_cache import Session
+from model_t1 import WIDTH
 
 class DirectKernel:
     def __init__(self, path=None, mode='auto'):
@@ -22,19 +21,23 @@ class DirectKernel:
     def bind(self,layer):
         if not isinstance(layer,PackedLinear) or layer.training:raise ValueError('expected eval packed layer')
         rows,width=layer.shape;c,s=layer.codes,layer.scales
+        if any(type(t) is not torch.Tensor or t.is_inference() or t.requires_grad for t in (c,s)):
+            raise ValueError('plain, frozen, versioned packed tensors required')
         if (type(rows)!=int or type(width)!=int or not 1<=rows<=262144 or not 1<=width<=65536 or width%16 or c.device.type!='cpu' or s.device.type!='cpu' or c.dtype!=torch.uint8 or s.dtype!=torch.float32 or c.shape!=(rows*width//2,) or s.shape!=(rows,width//16) or not c.is_contiguous() or not s.is_contiguous()):
             raise ValueError('invalid packed storage geometry')
         if torch.any((c&15)==15) or torch.any((c>>4)==15) or not torch.isfinite(s).all() or torch.any(s<=0) or torch.any(s>torch.finfo(torch.float32).max/8):raise ValueError('invalid packed codes/scales')
-        self.bound[layer]=(weakref.ref(c),weakref.ref(s),c._version,s._version,rows,width)
+        self.bound[layer]=(weakref.ref(c),weakref.ref(s),c.data_ptr(),s.data_ptr(),c._version,s._version,rows,width)
     @torch.inference_mode()
     def gemv(self, x, layer):
-        if not isinstance(layer,PackedLinear) or layer.training or x.requires_grad or torch.is_autocast_enabled('cpu'): raise ValueError('CPU FP32 eval-only, no gradients/autocast')
+        if not isinstance(layer,PackedLinear) or layer.training or type(x) is not torch.Tensor or x.requires_grad or torch.is_autocast_enabled('cpu'): raise ValueError('CPU FP32 eval-only, no gradients/autocast')
         rows,width=layer.shape
         if not (x.device.type=='cpu' and x.dtype==torch.float32 and x.ndim>=1 and x.shape[-1]==width and x.numel()==width):
             raise ValueError('expected CPU FP32 single vector')
         c,s=layer.codes,layer.scales
+        if any(type(t) is not torch.Tensor or t.is_inference() or t.requires_grad for t in (c,s)):
+            raise ValueError('plain, frozen, versioned packed tensors required')
         stamp=self.bound.get(layer)
-        if stamp is None or stamp[0]() is not c or stamp[1]() is not s or stamp[2:]!=(c._version,s._version,rows,width):raise ValueError('unbound or changed packed storage')
+        if stamp is None or stamp[0]() is not c or stamp[1]() is not s or stamp[2:]!=(c.data_ptr(),s.data_ptr(),c._version,s._version,rows,width):raise ValueError('unbound or changed packed storage')
         if (c.device.type!='cpu' or s.device.type!='cpu' or c.dtype!=torch.uint8 or s.dtype!=torch.float32
             or c.shape!=(rows*width//2,) or s.shape!=(rows,width//16) or not c.is_contiguous() or not s.is_contiguous()):
             raise ValueError('invalid packed storage geometry')
@@ -50,10 +53,13 @@ class DirectLinear(PackedLinear):
         super().__init__(packed);self.kernel=kernel
     @torch.inference_mode()
     def forward(self,x):
-        if self.training or x.requires_grad or torch.is_autocast_enabled('cpu'):raise ValueError('inference-only, no gradients/autocast')
+        if (self.training or type(x) is not torch.Tensor or x.requires_grad or torch.is_autocast_enabled('cpu') or
+                x.device.type!='cpu' or x.dtype!=torch.float32 or x.ndim<1 or x.shape[-1]!=self.shape[1]):
+            raise ValueError('CPU FP32 inference-only, no gradients/autocast')
         if x.numel()==self.shape[1]:return self.kernel.gemv(x,self)
         return super().forward(x)
 
+@torch.inference_mode(False)
 def load_direct(path, kernel):
     m,n=packed_model(path)
     for name,module in list(m.named_modules()):
@@ -68,30 +74,6 @@ def load_direct(path, kernel):
 class DirectSession(Session):
     def __init__(self,m,kernel):
         super().__init__(m);self.kernel=kernel
-    @torch.inference_mode()
-    def step(self,ids,all_logits=False):
-        if self.m.training or torch.is_autocast_enabled('cpu') or ids.device.type!='cpu' or ids.dtype!=torch.long or ids.ndim!=2 or ids.shape[0]!=1 or ids.shape[1]<1 or self.seen+ids.shape[1]>T:raise ValueError("CPU eval B1, context max128")
-        past=self.seen;n=ids.shape[1];stop=past+n
-        x=embedding_rows(self.m,ids)+.1*self.m.pos[past:stop]
-        fresh=[]
-        for i,b in enumerate(self.m.blocks):
-            q,k,v=b.mixer.qkv(b.norm(x)).view(1,n,3,HEADS,WIDTH//HEADS).unbind(2)
-            q=q.transpose(1,2);k=k.transpose(1,2);v=v.transpose(1,2)
-            if past:
-                old=self.kv[i]
-                if old is None or old[0].shape[-2]!=past or old[1].shape[-2]!=past:raise RuntimeError('invalid cache state')
-                k=torch.cat((old[0],k),dim=-2);v=torch.cat((old[1],v),dim=-2)
-                if n>1:
-                    mask=torch.arange(stop)[None,:]<=torch.arange(past,stop)[:,None]
-                    y=F.scaled_dot_product_attention(q,k,v,attn_mask=mask)
-                else:y=F.scaled_dot_product_attention(q,k,v)
-            else:y=F.scaled_dot_product_attention(q,k,v,is_causal=True)
-            x=x+b.mixer.out(y.transpose(1,2).reshape(1,n,WIDTH))
-            a,z=b.up(b.norm2(x)).chunk(2,dim=-1);x=x+b.down(F.silu(a)*z)
-            fresh.append((k,v))
-        h=self.m.norm(x)
-        h=h if all_logits else h[:,-1]
-        logits=self.kernel.gemv(h,self.m.embed) if h.numel()==WIDTH else F.linear(h,self.m.embed.weight)
-        if not torch.isfinite(logits).all():raise ValueError('nonfinite logits')
-        self.kv=fresh;self.seen=stop
-        return logits
+    def _head_logits(self,h):
+        if h.numel()==WIDTH:return self.kernel.gemv(h,self.m.embed)
+        return super()._head_logits(h)

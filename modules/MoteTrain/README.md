@@ -28,6 +28,10 @@ The [tests](tests.py) compare decoded tiles, outputs and input gradients against
 
 For a frozen projection without bias, the forward pass computes `Y = X @ W.T`; backward computes `dX = dY @ W`. The bound operator expects CPU FP32 inputs. It does not train NF4 weights, compute higher-order gradients or implement bitsandbytes double quantization.
 
+## Current validation hardening
+
+Both streamed wrappers reject mutated row geometry and invalid tile sizes before any output allocation, including after construction. The compiled decoder also rejects output-size arithmetic overflow. The pinned NF4 reference remains unchanged; the wrappers are still limited to CPU research fixtures, not a GPU training implementation.
+
 ## What was measured
 
 The earlier S2 run was **1.47–1.98× as fast as S1** on selected large, isolated projections. Tiny paired forward/backward updates matched S1. Neither result predicts end-to-end training speed, GPU performance or memory use for a full model. The fixture installer is restricted to the original Tiny setup; do not apply it to a working model.

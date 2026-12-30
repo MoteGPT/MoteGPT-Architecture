@@ -35,4 +35,15 @@ refuse('projection_initial_drift_overflow',lambda:project(A.double(),B.double()*
 # Ordinary path remains differentiable. FP64 extreme but finite useful signal is accepted.
 a=torch.ones(1,1,dtype=torch.float64,requires_grad=True);b=torch.ones_like(a,requires_grad=True)
 large=make_sketch(W.double()*1e20,Q.double(),X.double(),width=1);loss=anchor_penalty(a,b,large,2.);loss.backward();assert loss.isfinite() and a.grad.isfinite().all() and b.grad.isfinite().all()
-print(json.dumps(dict(refusals=len(results),refused=results,large_finite_fp64_accepted=True,large_finite_loss=float(loss.detach())),indent=2))
+# A manually constructed sketch can carry non-leaf autograd history; the
+# penalty must treat it as constant and permit repeated independent backwards.
+source=sk.S.clone().requires_grad_(); residual=sk.R.clone().requires_grad_(); denominator=sk.denominator.clone().requires_grad_()
+user_sketch=dataclasses.replace(sk,S=source*2,R=residual+1,denominator=denominator*2)
+a=A.clone().requires_grad_();b=B.clone().requires_grad_()
+for _ in range(2):
+    a.grad=b.grad=None
+    anchor_penalty(a,b,user_sketch,2.).backward()
+    assert a.grad.isfinite().all() and b.grad.isfinite().all()
+    assert all(t.grad is None for t in (source,residual,denominator))
+assert not any(t.requires_grad for t in (user_sketch.to('cpu').S,user_sketch.to('cpu').R,user_sketch.to('cpu').denominator))
+print(json.dumps(dict(refusals=len(results),refused=results,large_finite_fp64_accepted=True,large_finite_loss=float(loss.detach()),sketch_constant_repeat_backward=True),indent=2))

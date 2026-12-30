@@ -2,9 +2,10 @@
 import os
 for _k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS'):
     os.environ[_k]='1'
-import argparse, hashlib, json, math, re, time
+import argparse, hashlib, io, json, math, re, time, zipfile
 from pathlib import Path
 from collections import Counter, defaultdict
+from functools import lru_cache
 import numpy as np
 ROOT=Path(__file__).resolve().parent
 D=32; H=64; BINS=128; ORDERS=(2,3,4); VOCAB=256; CTX=4
@@ -29,8 +30,35 @@ def init(seed, arm):
     else: raise ValueError(arm)
     return p
 
+def load_checkpoint(path,arm):
+    """Load only the fixed FP32 byte-model geometry from a bounded NPZ."""
+    expected=init(0,arm)
+    with Path(path).open('rb') as f:raw=f.read((1<<20)+1)
+    if len(raw)>1<<20:raise ValueError('checkpoint exceeds size limit')
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries=archive.infolist()
+        if len(entries)!=len(expected) or {i.filename for i in entries}!={k+'.npy' for k in expected} or sum(i.file_size for i in entries)>1<<20:
+            raise ValueError('checkpoint archive members or sizes mismatch')
+        for entry in entries:
+            target=expected[entry.filename[:-4]]
+            with archive.open(entry) as member:
+                version=np.lib.format.read_magic(member)
+                if version==(1,0):reader=np.lib.format.read_array_header_1_0
+                elif version==(2,0):reader=np.lib.format.read_array_header_2_0
+                else:raise ValueError('unsupported NPY header version')
+                shape,_,dtype=reader(member,max_header_size=4096)
+                if shape!=target.shape or dtype!=target.dtype or entry.file_size-member.tell()!=target.nbytes:
+                    raise ValueError('checkpoint header geometry/dtype/payload mismatch')
+    with np.load(io.BytesIO(raw),allow_pickle=False) as archive:
+        p={k:archive[k] for k in expected}
+    if any(not np.isfinite(a).all() for a in p.values()):raise ValueError('nonfinite checkpoint')
+    return p
+
+
 def forward(p,x,arm, memory_off=False):
-    if x.ndim!=2 or x.shape[1]!=CTX or x.dtype.kind not in 'ui' or np.any(x<0) or np.any(x>=VOCAB):
+    if arm not in ('dense','memory'):
+        raise ValueError('unknown model arm')
+    if not isinstance(x,np.ndarray) or x.ndim!=2 or not len(x) or x.shape[1]!=CTX or x.dtype.kind not in 'ui' or np.any(x<0) or np.any(x>=VOCAB):
         raise ValueError('x must be integer [batch,4], byte-valued')
     e=p['embed'][x].reshape(len(x),-1)
     h=np.tanh(e@p['in']+p['bi'])
@@ -46,11 +74,23 @@ def forward(p,x,arm, memory_off=False):
     logits=q@p['out']+p['bo']
     return logits,(e,h,q,cache)
 
+def _validate_targets(y,n):
+    if not isinstance(y,np.ndarray) or y.shape!=(n,) or not n or y.dtype.kind not in 'ui' or np.any(y<0) or np.any(y>=VOCAB):
+        raise ValueError('y must be integer [batch], byte-valued')
+
+
 def loss_grad(p,x,y,arm):
     logits,(e,h,q,cache)=forward(p,x,arm)
+    _validate_targets(y,len(logits))
     logits-=logits.max(1,keepdims=True)
-    exp=np.exp(logits); probs=exp/exp.sum(1,keepdims=True)
-    ar=np.arange(len(y)); loss=-np.log(probs[ar,y]).mean()
+    # Log-sum-exp remains finite even when exp(target logit) underflows.
+    # Reuse the exponential buffer as probabilities instead of allocating both.
+    probs=np.exp(logits); sums=probs.sum(1,keepdims=True)
+    probs/=sums
+    ar=np.arange(len(y)); selected=probs[ar,y]
+    # Preserve the archived normal-range loss arithmetic; use a stable path
+    # for the underflow case, where the old result was infinite.
+    loss=-np.log(selected).mean() if np.all(selected>0) else (np.log(sums[:,0])-logits[ar,y]).mean()
     probs[ar,y]-=1; probs/=len(y)
     d=q.T@probs; dq=(probs@p['out'].T)*(1-q*q)
     grads={'out':d,'bo':probs.sum(0)}
@@ -79,8 +119,14 @@ def loss_grad(p,x,y,arm):
     return float(loss),grads
 
 def chunks(path):
-    raw=Path(path).read_bytes().decode('utf-8-sig')
-    body=raw.split('*** START OF THE PROJECT GUTENBERG EBOOK',1)[1].split('***',1)[1].split('*** END OF THE PROJECT GUTENBERG EBOOK',1)[0]
+    source=Path(path).read_bytes()
+    raw=source.decode('utf-8-sig')
+    try:
+        body=raw.split('*** START OF THE PROJECT GUTENBERG EBOOK',1)[1].split('***',1)[1].split('*** END OF THE PROJECT GUTENBERG EBOOK',1)
+        if len(body)!=2: raise IndexError
+        body=body[0]
+    except IndexError as exc:
+        raise ValueError('missing Gutenberg start/end delimiters') from exc
     pars=[re.sub(r'\s+',' ',x.strip()).encode('utf-8') for x in re.split(r'\r?\n\s*\r?\n',body)]
     pars=[x for x in pars if len(x)>=CTX+1]
     # Stable contiguous partition by paragraph; exact duplicate paragraphs are removed across all.
@@ -95,17 +141,26 @@ def chunks(path):
         result.append(keep)
     return result,{'paragraphs':list(map(len,result)),'duplicate_paragraphs_removed':dup,
                    'paragraph_sha256':[[hashlib.sha256(x).hexdigest() for x in r] for r in result],
-                   'source_sha256':hashlib.sha256(Path(path).read_bytes()).hexdigest()}
+                   'source_sha256':hashlib.sha256(source).hexdigest()}
 
 def windows(pars):
-    xx=[];yy=[]
+    # Allocate final arrays once; avoid the intermediate concatenated uint8 copies.
+    pars=tuple(pars)
+    if not pars or any(len(p)<=CTX for p in pars):
+        raise ValueError('each split needs nonempty paragraphs longer than the context')
+    n=sum(len(p)-CTX for p in pars)
+    xx=np.empty((n,CTX),dtype=np.int64); yy=np.empty(n,dtype=np.int64)
+    pos=0
     for p in pars:
         a=np.frombuffer(p,np.uint8)
         m=np.lib.stride_tricks.sliding_window_view(a,CTX+1)
-        xx.append(m[:,:CTX]); yy.append(m[:,CTX])
-    return np.concatenate(xx).astype(np.int64), np.concatenate(yy).astype(np.int64)
+        end=pos+len(m)
+        xx[pos:end]=m[:,:CTX]; yy[pos:end]=m[:,CTX]
+        pos=end
+    return xx, yy
 
 def evaluate(p, x,y,arm,off=False):
+    _validate_targets(y,len(x))
     total=correct=0; losses=0.
     for i in range(0,len(y),512):
         xx=x[i:i+512]; yy=y[i:i+512]; l,_=forward(p,xx,arm,off)
@@ -115,24 +170,26 @@ def evaluate(p, x,y,arm,off=False):
 
 def ngram_baseline(train, test):
     x,y=train; xx,yy=test
+    _validate_targets(y,len(x)); _validate_targets(yy,len(xx))
     tables=[defaultdict(Counter) for _ in range(CTX+1)]
     for ctx,t in zip(x,y):
         c=tuple(int(i) for i in ctx); t=int(t)
         for k,table in enumerate(tables): table[c[-k:] if k else ()][t]+=1
     nll=correct=0.
     # hierarchical interpolation, strength 10; same training partition.
-    cache={}
+    # Bound dense probability vectors independently of test corpus size.
+    @lru_cache(maxsize=4096)
+    def distribution(key):
+        p=np.full(VOCAB,1/VOCAB)
+        for k,table in enumerate(tables):
+            counts=table.get(key[-k:] if k else ())
+            if counts:
+                den=sum(counts.values()); p=p*10/(den+10)
+                for v,n in counts.items(): p[v]+=n/(den+10)
+        return p,int(p.argmax())
     for c,t in zip(xx,yy):
         key=tuple(int(i) for i in c)
-        if key not in cache:
-            p=np.full(VOCAB,1/VOCAB)
-            for k,table in enumerate(tables):
-                counts=table.get(key[-k:] if k else ())
-                if counts:
-                    den=sum(counts.values()); p=p*10/(den+10)
-                    for v,n in counts.items(): p[v]+=n/(den+10)
-            cache[key]=p
-        p=cache[key]; nll-=math.log(p[t]); correct+=p.argmax()==t
+        p,pred=distribution(key); nll-=math.log(p[t]); correct+=pred==t
     return {'targets':len(yy),'nll':nll/len(yy),'bits_per_byte':nll/len(yy)/math.log(2),'accuracy':correct/len(yy),'distinct_contexts_by_order':[len(t) for t in tables]}
 
 def run(args):
@@ -151,6 +208,8 @@ def run(args):
             for step in range(1,args.steps+1):
                 ix=r.integers(len(y),size=args.batch)
                 last,g=loss_grad(p,x[ix],y[ix],arm)
+                if not math.isfinite(last) or any(not np.isfinite(a).all() for a in g.values()):
+                    raise RuntimeError('nonfinite loss or gradient; refusing optimizer update')
                 for k in p:
                     m[k]=.9*m[k]+.1*g[k]; v[k]=.999*v[k]+.001*g[k]**2
                     p[k]-=args.lr*(m[k]/(1-.9**step))/(np.sqrt(v[k]/(1-.999**step))+1e-8)
@@ -160,7 +219,8 @@ def run(args):
             if arm=='memory':
                 row['memory_off_test']=evaluate(p,*test,arm,True)
                 row['hash_occupancy']=[int(np.unique(idx(x,n)).size) for n in ORDERS]
-                row['distinct_train_ngrams']=[len(set(map(tuple,x[:,-n:]))) for n in ORDERS]
+                # Already counted on the same train split by the n-gram control.
+                row['distinct_train_ngrams']=[report['ordinary_ngram']['distinct_contexts_by_order'][n] for n in ORDERS]
                 row['table_bytes']=int(p['table'].nbytes)
             name=f'{arm}-{seed}.npz'
             np.savez(out/name,**p)
@@ -179,8 +239,6 @@ def main():
         if args.steps<=0 or args.batch<=0 or not 0<args.lr<=.1 or len(set(args.seeds))!=len(args.seeds): a.error('invalid training settings')
         run(args)
     else:
-        with np.load(args.checkpoint,allow_pickle=False) as z:p=dict(z)
-        expected=init(0,args.arm)
-        if set(p)!=set(expected) or any(p[k].shape!=expected[k].shape or p[k].dtype!=np.float32 or not np.isfinite(p[k]).all() for k in p): raise ValueError('invalid checkpoint')
+        p=load_checkpoint(args.checkpoint,args.arm)
         pars,_=chunks(args.corpus); print(json.dumps(evaluate(p,*windows(pars[-1]),args.arm)))
 if __name__=='__main__':main()

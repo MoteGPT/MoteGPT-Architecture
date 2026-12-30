@@ -24,6 +24,8 @@ MODULES = {
     "MoteGPT-Native": Module(T, (
         test("Native microdecoder: causality + projected gradients", ".", "suite", "motegpt_micro.test_micro"),
         test("Nano1M: real forward + backward on random IDs", ".", "native"),
+        test("Maintained native inference: cache lifetime, parity and rollover", ".", "suite", "test_native_inference"),
+        test("Nexus RC: cache ownership, holdout and lifecycle guards", ".", "suite", "nexus.test_rc_hardening"),
     ), "Nexus/Pilot20 runs require the original pinned tokenizer, model assets and release receipts."),
     "MoteTrain": Module(("torch",), (
         test("Streamed NF4 forward + input VJP", ".", "tile"),
@@ -50,7 +52,11 @@ MODULES = {
     ), "PrefixVJP needs the exact MoteGPT-Next/RC5 source release and receipts; it is not silently substituted."),
     "MoteFrontier": Module(N, (
         test("Curriculum and verifier; local HTTP mock (not a model)", ".", "suite", "test_frontier"),
-    )),
+        test("Evolve: source-only selection, transaction and checkpoint checks", "evolve", "suite",
+             "tests.Tests.test_oracle", "tests.Tests.test_split", "tests.Tests.test_select",
+             "tests.Tests.test_checkpoint", "tests.Tests.test_gate", "tests.Tests.test_nonfinite_update_rollback",
+             "tests.Tests.test_paired_identity", "tests.Tests.test_capacity_import_isolated"),
+    ), "Evolve archived evidence/replay receipts are not included; those three tests require the original artifacts."),
     "MoteEval": Module((), (
         test("Strict scorer + loopback endpoint validation", ".", "suite", "test_source"),
     ), "No benchmark answers, live model or MERA evaluation are bundled."),

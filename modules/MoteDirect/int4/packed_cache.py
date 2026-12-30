@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
-from full_qad import packed_model,T
+from full_qad import packed_model,T,unpack_signed
 from model_t1 import WIDTH,HEADS
 def embedding_rows(m,ids):
     """Unpack only queried rows of the single tied embedding table."""
@@ -19,18 +19,21 @@ def embedding_rows(m,ids):
     if ids.dtype!=torch.long or ids.ndim!=2 or ids.shape[0]!=1 or torch.any(ids<0) or torch.any(ids>=v):raise ValueError("invalid IDs")
     codes=r.codes.reshape(v,d//2)[ids]
     scales=r.scales[ids]
-    vals=(torch.stack((codes&15,codes>>4),dim=-1).flatten(-2).to(torch.int16)-7).reshape(*ids.shape,d//16,16)
+    vals=unpack_signed(codes).reshape(*ids.shape,d//16,16)
     return (vals*scales[...,None]).reshape(*ids.shape,d)
 class Session:
     def __init__(self,m):
         self.m=m;self.clear()
     def clear(self):self.seen=0;self.kv=[None]*len(self.m.blocks)
     def cache_bytes(self):return sum(x.numel()*x.element_size() for kv in self.kv if kv is not None for x in kv)
+    def _head_logits(self,h):
+        return F.linear(h,self.m.embed.weight)
     @torch.inference_mode()
     def step(self,ids,all_logits=False):
-        if self.m.training or ids.device.type!='cpu' or ids.dtype!=torch.long or ids.ndim!=2 or ids.shape[0]!=1 or ids.shape[1]<1 or self.seen+ids.shape[1]>T:raise ValueError("CPU eval B1, context max128")
+        if self.m.training or torch.is_autocast_enabled('cpu') or ids.device.type!='cpu' or ids.dtype!=torch.long or ids.ndim!=2 or ids.shape[0]!=1 or ids.shape[1]<1 or self.seen+ids.shape[1]>T:raise ValueError("CPU FP32 eval B1, context max128")
         # Compute cache update privately; commit all layers only on success.
         past=self.seen;n=ids.shape[1];stop=past+n
+        mask=(torch.arange(stop)[None,:]<=torch.arange(past,stop)[:,None]) if past and n>1 else None
         x=embedding_rows(self.m,ids)+.1*self.m.pos[past:stop]
         fresh=[]
         for i,b in enumerate(self.m.blocks):
@@ -40,15 +43,16 @@ class Session:
                 old=self.kv[i]
                 if old is None or old[0].shape[-2]!=past or old[1].shape[-2]!=past:raise RuntimeError('invalid cache state')
                 k=torch.cat((old[0],k),dim=-2);v=torch.cat((old[1],v),dim=-2)
-                if n>1:
-                    mask=torch.arange(stop)[None,:]<=torch.arange(past,stop)[:,None]
-                    y=F.scaled_dot_product_attention(q,k,v,attn_mask=mask)
-                else:y=F.scaled_dot_product_attention(q,k,v)
-            else:y=F.scaled_dot_product_attention(q,k,v,is_causal=True)
+                y=F.scaled_dot_product_attention(q,k,v,attn_mask=mask)
+            else:
+                y=F.scaled_dot_product_attention(q,k,v,is_causal=True)
+                # The initial K and V are strided views of a full QKV buffer.
+                # Retain exactly K/V, not the otherwise dead query storage.
+                k,v=torch.stack((k,v),dim=0).unbind(0)
             x=x+b.mixer.out(y.transpose(1,2).reshape(1,n,WIDTH))
             a,z=b.up(b.norm2(x)).chunk(2,dim=-1);x=x+b.down(F.silu(a)*z)
             fresh.append((k,v))
-        h=self.m.norm(x);logits=F.linear(h if all_logits else h[:,-1],self.m.embed.weight)
+        h=self.m.norm(x);logits=self._head_logits(h if all_logits else h[:,-1])
         if not torch.isfinite(logits).all():raise ValueError('nonfinite logits')
         self.kv=fresh;self.seen=stop
         return logits

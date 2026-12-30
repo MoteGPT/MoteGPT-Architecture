@@ -34,6 +34,27 @@ loss.backward()
 
 This checks next-token loss and gradient flow at random initialization. It does not evaluate language quality.
 
+## Maintained inference entry point
+
+For new cache-backed inference code use [native_inference.py](native_inference.py). Its Nano1M class is state-dict compatible with the original decoder and retains the uncached training path. Cache inference requires evaluation mode and no gradients; keep model weights, precision and configuration unchanged throughout a request.
+
+```python
+import torch
+from model import ModelConfig
+from native_inference import Nano1M
+
+model = Nano1M(ModelConfig()).eval()
+with torch.inference_mode():
+    ids = torch.tensor([[2, 3, 4]], dtype=torch.long)
+    cache = model.new_cache()
+    next_logits = model.last_logits(ids, cache=cache)
+    next_logits = model.last_logits(torch.tensor([[5]]), cache=cache, pos=3)
+```
+
+`last_logits` projects only the final token. The maintained V2/V2.5 `V2Inference` facade provides request-scoped full or ring KV storage; loading a reviewed full-size model still requires the separate pinned assets. The original `model.py`, V2 and V2.5 files are retained for SHA-pinned reproduction, not recommended as new cache entry points.
+
+Asset-free checks: `python -B -m unittest -v test_native_inference nexus.test_rc_hardening`.
+
 ## Explore the source
 
 | Path | What to look for |
@@ -48,6 +69,6 @@ This checks next-token loss and gradient flow at random initialization. It does 
 
 - **Nexus and V2:** their tokenizer-dependent paths require the exact pinned tokenizer at import. With that asset supplied separately, run `python -B -m unittest nexus.test_peft`. Full Pilot20/RC training and generation also require the original data, weights and release receipts. Leave the verifier's asset checks intact.
 - **N30 memory accounting:** the [N30 notes](nexus/N30_QUICKSTART_RU.md) calculate 132 to 36 MiB for selected saved boundary inputs. This is not a measurement of peak system RAM or VRAM. The adapter code does not establish a full-model CUDA speedup.
-- **Provenance:** [SOURCE_MANIFEST.json](SOURCE_MANIFEST.json) pins the selected original files. It is not the RC5 release manifest. Tokenizers, trained weights, checkpoints, data, private logs and reports are omitted; historical data acquisition, remote-teacher and UI scripts are outside this checkout.
+- **Provenance:** [SOURCE_MANIFEST.json](SOURCE_MANIFEST.json) records the selected original files before the maintenance changes. It is historical provenance, not a current-file verifier or RC5 release manifest. The current [root module inventory](../../MODULES.json) pins the maintained public checkout. Tokenizers, trained weights, checkpoints, data, private logs and reports are omitted; historical data acquisition, remote-teacher and UI scripts are outside this checkout.
 
 Source distribution. The archive contained no project license; this repository adds no license grant. Third-party terms and attributions still apply.

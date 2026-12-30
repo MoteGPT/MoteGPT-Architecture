@@ -1,37 +1,56 @@
 """Explicit read-only exact-text holdout comparison; never used by training."""
-import argparse,hashlib,json,re,gc
+import argparse,hashlib,json,re,gc,os,struct
 from pathlib import Path
-import torch
-from . import rc_chat,production_data as data,reviewed_corpus
-from .checkpoint_rc import adapter_info
-from .train_rc import directory
+from . import production_data as data,reviewed_corpus
 from .release_stage import ordinary
-from .chat import generate
+from .rc_lifecycle import require_usable
+
+def _prompt_key(ids,start):
+    """Collision-free compact prompt representation; all admitted IDs fit uint16."""
+    return struct.pack(f"<{start}H", *ids[:start])
+
 
 def holdout(path,pin,train,maximum,exclusions=None):
     if type(pin) is not str or not re.fullmatch(r"[a-f0-9]{64}",pin):raise ValueError("Independently reviewed holdout SHA required")
     if type(maximum) is not int or not 1<=maximum<=512:raise ValueError("Maximum heldout rows must be 1..512")
     p=ordinary(path,directory=False)
     if p.stat().st_size>64*1024**2:raise ValueError("Holdout byte cap exceeded")
-    forbidden={tuple(row["ids"][:row["resp_start"]]) for row in train}
+    forbidden=set()
+    for row in train:
+        ids,start=data.validate_example(row.get("ids"),row.get("resp_start"))
+        forbidden.add(_prompt_key(ids,start))
+    # Compact keys preserve exact overlap checks (no probabilistic digest index).
+    # If requested, independently compare the complete existing exclusion hash index.
+    if exclusions is not None and type(exclusions) is not set:
+        raise ValueError("Invalid independently pinned exclusion index")
+    remaining=None if exclusions is None else set(exclusions)
     seen=set();rows=[];h=hashlib.sha256();size=0
     with p.open("rb") as f:
-        opened=data._identity(__import__("os").fstat(f.fileno()))
+        opened=data._identity(os.fstat(f.fileno()))
         while line:=f.readline(data.MAX_LINE+1):
             size+=len(line)
             if len(line)>data.MAX_LINE or size>64*1024**2:raise ValueError("Holdout line/byte cap exceeded")
             h.update(line);row=data._json(line);ids,start=data.validate_example(row.get("ids"),row.get("resp_start"))
-            key=tuple(ids[:start])
+            key=_prompt_key(ids,start)
             if key in forbidden or key in seen:raise ValueError("Exact prompt overlap with train or duplicate holdout")
             seen.add(key)
+            if remaining is not None:
+                exact=reviewed_corpus.prompt_hash(ids,start)
+                if exact not in remaining:
+                    raise ValueError("Heldout prompts differ from the independently pinned exclusion index")
+                remaining.remove(exact)
             if len(rows)<maximum:rows.append((ids[:start],ids[start:-2]))
-        if data._identity(__import__("os").fstat(f.fileno()))!=opened:raise ValueError("Holdout changed during read")
+        if data._identity(os.fstat(f.fileno()))!=opened:raise ValueError("Holdout changed during read")
     ordinary(p,directory=False)
     if data._identity(p.stat())!=opened or h.hexdigest()!=pin or not rows:raise ValueError("Holdout pin/identity/count mismatch")
-    if exclusions is not None and {reviewed_corpus.prompt_hash(list(key),len(key)) for key in seen}!=exclusions:
+    if remaining:
         raise ValueError("Heldout prompts differ from the independently pinned exclusion index")
     return rows,len(seen)
 def score(model,head,rows,limit):
+    require_usable(model,head)
+    # Dataset admission and --help must not require private model/tokenizer assets.
+    from . import rc_chat
+    from .chat import generate
     correct=[]
     for prompt,target in rows:
         gold=rc_chat.frozen.TOKEN.decode(target,skip_special_tokens=True)
@@ -49,6 +68,9 @@ def main():
     p.add_argument("--reviewed-corpus",type=Path);p.add_argument("--reviewed-sha")
     a=p.parse_args()
     try:
+        from . import rc_chat
+        from .checkpoint_rc import adapter_info
+        from .train_rc import directory
         if not 1<=a.limit<=128:raise ValueError("Limit must be 1..128")
         rc_chat.verify_source(a.manifest_sha)
         info=adapter_info(directory(a.adapter));cfg=info["training"]

@@ -6,6 +6,7 @@ import os
 import platform
 import struct
 import threading
+import weakref
 import torch
 
 PROFILE = "cpu-frozen-head-singleton-v1"
@@ -73,7 +74,11 @@ class CPUHeadCache:
             raise ValueError("Invalid cache payload limit")
         if type(source) not in (tuple,list) or not 0<len(source)<=MAX_ROWS:
             raise ValueError("Invalid cache train-row inventory")
-        self._base,self._execution,self._thread = base,execution,threading.get_ident()
+        # Execution owns this cache; weak ownership avoids an execution/cache cycle
+        # and a stale retained cache cannot keep an entire backbone alive.
+        self._base_ref,self._execution_ref=weakref.ref(base),weakref.ref(execution)
+        self._thread=threading.get_ident()
+        self._closed=False
         self._pid=os.getpid()
         self._limit=limit
         self._runtime=_runtime()
@@ -98,8 +103,19 @@ class CPUHeadCache:
         return dict(hits=self.hits,misses=self.misses,bypassed=self.bypassed,evicted=self.evicted,
                     entries=len(self._entries),payload_bytes=self.bytes,limit=self.limit)
 
+    def close(self):
+        """Release all owned payload and admitted row references; idempotent."""
+        if self._closed:return
+        if self._active:raise ValueError("Cannot close cache during a training step")
+        self._entries.clear()
+        self._rows.clear()
+        self.bytes=0
+        self._closed=True
+
     def _profile(self,base,execution,device):
-        if (base is not self._base or execution is not self._execution or device!="cpu" or
+        if self._closed or self._base_ref() is None or self._execution_ref() is None:
+            raise ValueError("Frozen cache closed or its owner was released")
+        if (base is not self._base_ref() or execution is not self._execution_ref() or device!="cpu" or
                 execution.head_precision!="fp32" or execution.backbone_mode!="reference" or
                 execution.peft_train or execution.microbatch!=1 or execution.geometry()!=self._geometry):
             raise ValueError("Cache execution/base identity changed; require frozen singleton CPU reference FP32")
@@ -135,7 +151,7 @@ class CPUHeadCache:
         key=self._key(row)
         if key is None:return
         if (hidden.device.type!="cpu" or hidden.dtype!=torch.float32 or hidden.requires_grad or
-                tuple(hidden.shape)!=(len(row[0])-1,self._base.base.cfg.d_model)):
+                tuple(hidden.shape)!=(len(row[0])-1,self._base_ref().base.cfg.d_model)):
             raise ValueError("Cache returned incompatible projected feature geometry")
         n=hidden.numel()*hidden.element_size()
         if n>self.limit or key in self._entries:return

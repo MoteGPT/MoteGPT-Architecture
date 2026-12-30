@@ -14,6 +14,7 @@ import re
 import torch
 from . import train as native
 from . import peft
+from .rc_lifecycle import require_usable,commit_guard
 
 CONTRACT = 'motegpt-rc-adamw-v2'
 LIMIT = 8 * 1024**2
@@ -162,6 +163,7 @@ def save_state(path,head,opt,config,step,targets,base_model=None,sampler=None):
 
 def load_state(path,head,*,optimizer=None,configuration=None,base_model=None,sampler=None,
                allow_fixture=False,receipt_stop=None,expected_receipt=None):
+    require_usable(head,optimizer,base_model)
     info,ck=read_checkpoint(path,allow_fixture=allow_fixture)
     # The caller may have chosen mode, shape and provenance from an earlier
     # receipt. Bind those choices to the exact authenticated payload before
@@ -196,10 +198,14 @@ def load_state(path,head,*,optimizer=None,configuration=None,base_model=None,sam
     active=tuple(_active(ck["optimizer"]))
     staged_ck=dict(ck)
     staged_ck["optimizer"]={k:v for k,v in ck["optimizer"].items() if k!="rc_active_slots"}
-    result=native.apply_checkpoint(staged_ck,head,optimizer=optimizer,configuration=configuration,base_model=base_model,
-                                  sampler=staged,allow_fixture=allow_fixture,receipt_stop=receipt_stop)
-    if optimizer is not None:
-        optimizer._nexus_rc_active_slots=active
-    if optimizer is not None and sampler is not None:
-        sampler.state=trial.state;sampler._cf_verified_key=None
+    # Native application writes A/B, head and optimizer sequentially. A failure
+    # once it is entered may leave any of those updated; refuse reuse without
+    # requiring an expensive second full copy of the live model.
+    with commit_guard(head,optimizer,base_model):
+        result=native.apply_checkpoint(staged_ck,head,optimizer=optimizer,configuration=configuration,base_model=base_model,
+                                      sampler=staged,allow_fixture=allow_fixture,receipt_stop=receipt_stop)
+        if optimizer is not None:
+            optimizer._nexus_rc_active_slots=active
+        if optimizer is not None and sampler is not None:
+            sampler.state=trial.state;sampler._cf_verified_key=None
     return result

@@ -40,7 +40,7 @@ static void blocks(const uint8_t*c,const float*s,const float*t,float*y,size_t fi
 }
 #endif
 int tile_decode(const uint8_t*c,const float*s,const float*t,float*y,size_t rows,size_t width,size_t lo,size_t hi,int mode){
- if(!c||!s||!t||!y||!rows||!width||rows>262144||width>65536||rows>SIZE_MAX/width||lo>=hi||hi>rows||mode<0||mode>1)return 1;
+ if(!c||!s||!t||!y||!rows||!width||rows>262144||width>65536||rows>SIZE_MAX/width||lo>=hi||hi>rows||(hi-lo)>SIZE_MAX/sizeof(float)/width||mode<0||mode>1)return 1;
  if(mode&&!tile_has_avx2())return 2;
  size_t start=lo*width,end=hi*width,k=start;
 #if defined(X86) && defined(__GNUC__)

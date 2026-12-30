@@ -8,6 +8,7 @@ from .checkpoint_rc import adapter_info,load_state
 from .train_rc import directory
 from .production_source import verify_source
 from .engine import configure_cuda
+from .rc_lifecycle import require_usable,validate_chat_input,MAX_ANSWER_CHARS,MAX_TURNS
 
 def load_model(manifest_sha,run,device,threads,vram_budget=4096):
     verify_source(manifest_sha)
@@ -29,6 +30,8 @@ def load_model(manifest_sha,run,device,threads,vram_budget=4096):
     return model,head,{"mode":spec.mode,"step":step,"run":run,"checkpoint_sha":info["sha256"]}
 
 def answer(model,head,q,context,limit,turns=()):
+    require_usable(model,head)
+    validate_chat_input(q,context,turns)
     if type(limit) is not int or not 1<=limit<=128:raise ValueError("Limit must be 1..128")
     capacity=16384 if head is not None else 2048
     if head is not None:capacity=min(capacity,head.cfg.context)
@@ -58,7 +61,9 @@ def main():
             try:
                 result=answer(model,head,q,a.context,a.limit,turns)
                 print("MoteGPT> "+result)
-                if result.strip():turns.append((q,result));del turns[:-16]
+                # Extremely large generated strings are still shown, but not retained.
+                if result.strip() and len(result)<=MAX_ANSWER_CHARS:
+                    turns.append((q,result));del turns[:-MAX_TURNS]
             except ValueError as exc:print("Error:",exc,file=sys.stderr)
     except (OSError,ValueError,TypeError,KeyError,RuntimeError) as exc:p.error(str(exc))
 if __name__=="__main__":main()

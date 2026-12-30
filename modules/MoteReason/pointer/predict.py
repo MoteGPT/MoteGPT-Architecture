@@ -2,11 +2,11 @@
 No symbolic graph traversal, teacher, external service, or arbitrary shell access.
 """
 from __future__ import annotations
-import argparse,hashlib,io,json,re,time,zipfile
+import argparse,hashlib,json,re,time,zipfile
 from pathlib import Path
 import numpy as np
 import torch
-from pointer import PointerLoop,SYMBOLS
+from pointer import restore_bytes,SYMBOLS
 from pointer_eval import rollout
 
 MAX_BYTES=1<<20
@@ -47,23 +47,7 @@ def load_pinned(artifact,expected_sha=None):
     raw=bounded_read(artifact/"weights.npz",MAX_BYTES)
     actual=hashlib.sha256(raw).hexdigest()
     if actual!=expected_sha:raise ValueError("checkpoint SHA256 mismatch")
-    m=PointerLoop()
-    st=m.state_dict()
-    # Restrict archive member names, uncompressed sizes, and count before NumPy decode.
-    with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        entries=z.infolist()
-        if len(entries)!=len(st) or {i.filename for i in entries}!={k+".npy" for k in st} or sum(i.file_size for i in entries)>MAX_BYTES:
-            raise ValueError("checkpoint archive members or sizes mismatch")
-    with np.load(io.BytesIO(raw),allow_pickle=False) as z:
-        if set(z.files)!=set(st):raise ValueError("checkpoint keys mismatch")
-        d={}
-        for k,v in st.items():
-            a=z[k]
-            if a.shape!=tuple(v.shape) or a.dtype!=np.float32 or not np.isfinite(a).all():
-                raise ValueError("checkpoint shape/dtype/nonfinite violation")
-            d[k]=torch.from_numpy(a.copy())
-    m.load_state_dict(d,strict=True);m.eval()
-    return m,actual
+    return restore_bytes(raw),actual
 
 @torch.inference_mode()
 def predict(artifact,source,dest,start,hops,expected_sha=None):

@@ -52,9 +52,14 @@ class StreamNF4(nf4.NF4Linear):
         self.tile=tile;self._bound=self._stamp()
         self.train(src.training)
     def _stamp(self):
-        return tuple((id(z),z.data_ptr(),z._version,z.device,z.dtype,tuple(z.shape),z.stride()) for z in (self.packed,self.scales,self.table))
+        return (self.out_features,self.in_features,tuple((id(z),z.data_ptr(),z._version,z.device,z.dtype,tuple(z.shape),z.stride()) for z in (self.packed,self.scales,self.table)))
+    def _validate_bound(self):
+        if (type(self.tile)!=int or not 1<=self.tile<=512 or
+                type(self.out_features)!=int or type(self.in_features)!=int or
+                self._stamp()!=self._bound):
+            raise ValueError('frozen source or tile changed; rebind')
     def forward(self,x):
-        if self._stamp()!=self._bound:raise ValueError('frozen source changed; rebind')
+        self._validate_bound()
         # Inference remains the original native API; training/no_grad evaluation
         # uses streamed path unless explicitly under inference_mode.
         if torch.is_inference_mode_enabled():return super().forward(x)

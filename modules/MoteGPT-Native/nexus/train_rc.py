@@ -597,7 +597,14 @@ def main():
             print(f"Stopped at step {step}; adapter only; original source weights untouched.",flush=True)
             terminal_reason=finish_reason or ("max_steps" if step>=a.max_steps else stop_reason("step_cancelled"))
         finally:
-            if telemetry_session is not None:telemetry_session.finish(terminal_reason,**({"bank_attempt":bank_attempt} if bank_usage_total is not None else {}))
+            try:
+                if telemetry_session is not None:telemetry_session.finish(terminal_reason,**({"bank_attempt":bank_attempt} if bank_usage_total is not None else {}))
+            finally:
+                # The cache is process-private, never part of durable resume.
+                # Drop its bounded feature payload even on interrupted/error exits.
+                if execution.hidden_cache is not None:
+                    execution.hidden_cache.close()
+                    execution.hidden_cache=None
         if terminal_reason=="bank_guard_refused":parser.error("BankTiles strict numerical guard refused; no partial update. Last complete checkpoint preserved; use a NEW explicit dense-fallback run if desired")
         if terminal_reason=="bank_backward_refused":parser.error("BankTiles nonfinite backward refused; no partial update or dense retry. Last complete checkpoint preserved")
 

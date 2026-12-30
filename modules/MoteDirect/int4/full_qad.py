@@ -78,8 +78,15 @@ def fake(w,s):
 def encode(w,s):
     q=(w.detach().reshape(w.shape[0],-1,G)/s[...,None]).round().clamp(-7,7).to(torch.int16).flatten()+7
     return (q[::2]|(q[1::2]<<4)).to(torch.uint8)
+def unpack_signed(codes):
+    # Write both nibbles directly into one signed destination: avoid the
+    # intermediate stacked uint8 array and separate subtraction result.
+    u=torch.empty((*codes.shape[:-1],codes.shape[-1]*2),dtype=torch.int16,device=codes.device)
+    u[...,0::2].copy_(codes&15)
+    u[...,1::2].copy_(codes>>4)
+    return u.sub_(7)
 def decode(codes,s,shape):
-    u=torch.stack((codes&15,codes>>4),dim=-1).flatten().to(torch.int16)-7
+    u=unpack_signed(codes).flatten()
     return (u.reshape(shape[0],shape[1]//G,G)*s[...,None]).reshape(shape)
 def keys_for(m):
     return {k:p.detach().clone() for k,p in m.named_parameters()}
@@ -96,6 +103,25 @@ def pack_artifact(path,params,scales):
         else:data[k+'.fp32']=w.detach().cpu().numpy().astype(np.float32,copy=False)
     np.savez(path,**data)
     return sum(a.nbytes for a in data.values())
+def _read_packed_array(archive,key,expected_shape,expected_dtype):
+    # Validate the untrusted NPY header before allocating an array. A small ZIP
+    # member can declare an enormous logical shape even when its byte count
+    # is capped. Parse only the numeric formats produced by np.savez.
+    name=key+'.npy'
+    with archive.open(name) as f:
+        version=np.lib.format.read_magic(f)
+        if version==(1,0):header=np.lib.format.read_array_header_1_0
+        elif version==(2,0):header=np.lib.format.read_array_header_2_0
+        else:raise ValueError('unsupported NPY header version '+key)
+        shape,fortran,dtype=header(f)
+        if shape!=expected_shape or dtype!=np.dtype(expected_dtype):
+            raise ValueError('packed header geometry/dtype mismatch '+key)
+        nbytes=math.prod(expected_shape)*dtype.itemsize
+        if f.tell()+nbytes!=archive.getinfo(name).file_size:
+            raise ValueError('packed member byte count mismatch '+key)
+        raw=f.read(nbytes+1)
+        if len(raw)!=nbytes:raise ValueError('truncated/extra packed member '+key)
+        return np.frombuffer(raw,dtype=dtype).reshape(shape,order='F' if fortran else 'C')
 def read_artifact(path,m):
     params=dict(m.named_parameters());out={};expected=set()
     for k,w in params.items():
@@ -109,17 +135,16 @@ def read_artifact(path,m):
         entries=zf.infolist()
         if len(entries)!=len(expected) or {e.filename for e in entries}!={k+'.npy' for k in expected} or sum(e.file_size for e in entries)>1_000_000:raise ValueError('packed archive geometry mismatch')
         if any(e.flag_bits&1 for e in entries):raise ValueError('encrypted artifact unsupported')
-    with np.load(io.BytesIO(blob),allow_pickle=False) as z:
-        if len(z.files)!=len(expected) or set(z.files)!=expected:raise ValueError('packed keys mismatch')
         for k,w in params.items():
             if w.ndim==2:
-                c,s=z[k+'.codes'],z[k+'.scales']
-                if c.dtype!=np.uint8 or c.shape!=(w.numel()//2,) or np.any((c&15)==15) or np.any((c>>4)==15):raise ValueError('bad packed codes '+k)
-                if s.dtype!=np.float32 or s.shape!=(w.shape[0],w.shape[1]//G) or not np.isfinite(s).all() or np.any(s<=0) or np.any(s>np.finfo(np.float32).max/8):raise ValueError('bad packed scales '+k)
+                c=_read_packed_array(zf,k+'.codes',(w.numel()//2,),np.uint8)
+                s=_read_packed_array(zf,k+'.scales',(w.shape[0],w.shape[1]//G),np.float32)
+                if np.any((c&15)==15) or np.any((c>>4)==15):raise ValueError('bad packed codes '+k)
+                if not np.isfinite(s).all() or np.any(s<=0) or np.any(s>np.finfo(np.float32).max/8):raise ValueError('bad packed scales '+k)
                 out[k]=(torch.from_numpy(c.copy()),torch.from_numpy(s.copy()),tuple(w.shape))
             else:
-                x=z[k+'.fp32']
-                if x.dtype!=np.float32 or tuple(x.shape)!=tuple(w.shape) or not np.isfinite(x).all():raise ValueError('bad FP32 norm '+k)
+                x=_read_packed_array(zf,k+'.fp32',tuple(w.shape),np.float32)
+                if not np.isfinite(x).all():raise ValueError('bad FP32 norm '+k)
                 out[k]=torch.from_numpy(x.copy())
     return out
 class PackedLinear(nn.Module):
@@ -145,6 +170,8 @@ def packed_model(path):
     with torch.no_grad():
         for k,v in m.named_parameters():
             v.copy_(p[k]);v.requires_grad_(False)
+    # Replacement modules start in training mode regardless of the parent.
+    m.eval()
     return m, sum(x.numel()*x.element_size() for k,x in m.state_dict().items())
 @torch.inference_mode()
 def metrics(teacher,models,rows):

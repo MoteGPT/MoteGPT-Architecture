@@ -1,6 +1,6 @@
 """MoteGPT Frontier bridge: CPU-only, offline, strict verifier + curriculum export."""
 from __future__ import annotations
-import argparse, hashlib, json, random, re, http.client, os, tempfile, time
+import argparse, hashlib, json, random, re, http.client, os, tempfile, time, heapq, math
 from pathlib import Path
 from collections import Counter, defaultdict
 from fractions import Fraction
@@ -19,12 +19,30 @@ def strict_obj(pairs):
         if k in out: raise ValueError(f"duplicate JSON key {k}")
         out[k]=v
     return out
+def _finite_float(value):
+    out=float(value)
+    if not math.isfinite(out):raise ValueError("nonfinite JSON number")
+    return out
 def load_line(s):
-    return json.loads(s,object_pairs_hook=strict_obj,parse_constant=lambda k: (_ for _ in ()).throw(ValueError(k)))
+    return json.loads(s,object_pairs_hook=strict_obj,parse_float=_finite_float,parse_constant=lambda k: (_ for _ in ()).throw(ValueError(k)))
+# Preserve historical total cap, but bound peak memory to a single record.
+SNAPSHOT_MAX_BYTES=64_000_000
+ROLLOUT_MAX_ROW_BYTES=64_000
+def _snapshot_rows(path,sha, *, max_row_bytes=SNAPSHOT_MAX_BYTES):
+    total=0
+    with path.open("rb") as h:
+        while True:
+            raw=h.readline(min(max_row_bytes,SNAPSHOT_MAX_BYTES-total)+1)
+            if not raw:break
+            total+=len(raw)
+            if total>SNAPSHOT_MAX_BYTES:raise ValueError("file too large")
+            if len(raw)>max_row_bytes:raise ValueError("row too large")
+            sha.update(raw)
+            if raw.strip():yield load_line(raw.decode("utf-8"))
 def read_snapshot(path):
-    with path.open("rb") as h:raw=h.read(64_000_001)
-    if len(raw)>64_000_000:raise ValueError("file too large")
-    return [load_line(line) for line in raw.decode("utf-8").split("\n") if line.strip()],hashlib.sha256(raw).hexdigest()
+    sha=hashlib.sha256()
+    rows=list(_snapshot_rows(path,sha))
+    return rows,sha.hexdigest()
 def write_rows(path, data):
     with path.open("x",encoding="utf-8",newline="\n") as f:
         for x in data:f.write(canonical(x)+"\n")
@@ -65,8 +83,12 @@ def candidates(f):
 def dataset():
     out={s:[] for s in SPLITS}
     for f in FAMILIES:
-        pool=[t for a in candidates(f) if (t:=task(f,a)) is not None]
-        pool.sort(key=lambda t:digest([SEED,t["id"]]))
+        # Select the same prefix of the stable digest ordering without retaining
+        # every candidate question in memory (not a change to split membership).
+        pool=heapq.nsmallest(sum(SPLITS.values()),
+            (t for a in candidates(f) if (t:=task(f,a)) is not None),
+            key=lambda t:digest([SEED,t["id"]]))
+        if len(pool)!=sum(SPLITS.values()):raise RuntimeError("insufficient unique candidates")
         offset=0
         for split,n in SPLITS.items():
             out[split]+=pool[offset:offset+n];offset+=n
@@ -92,13 +114,14 @@ def parse_answer(r):
 def check_rollouts(path,ts,samples,allow_mock=False,split=None):
     if type(samples) is not int or not 5<=samples<=64:raise ValueError("samples must be 5..64")
     by={t["id"]:t for t in ts};g=defaultdict(dict);meta=None
-    records,sha=read_snapshot(path)
-    for x in records:
+    if not by or len(by)!=len(ts):raise ValueError("empty or duplicate task identities")
+    sha=hashlib.sha256()
+    for x in _snapshot_rows(path,sha,max_row_bytes=ROLLOUT_MAX_ROW_BYTES):
         if type(x) is not dict or set(x)!={"id","sample","response","origin","run"}:raise ValueError("bad rollout fields")
         t,i,r=x["id"],x["sample"],x["response"]
         m=x["run"]
         if x["origin"]!="local-model" and not (allow_mock and x["origin"]=="mock"):raise ValueError("unapproved rollout provenance; mock requires --allow-mock")
-        if type(m) is not dict or set(m)!={"origin","model","checkpoint_sha","split","samples","seed","temperature","max_tokens"} or m["origin"]!=x["origin"] or type(m["model"]) is not str or not m["model"] or m["split"] not in SPLITS or (split is not None and m["split"]!=split) or type(m["samples"]) is not int or m["samples"]!=samples or type(m["seed"]) is not int or type(m["temperature"]) is not float or m["temperature"]!=0.8 or type(m["max_tokens"]) is not int or m["max_tokens"]!=24:raise ValueError("invalid run metadata")
+        if type(m) is not dict or set(m)!={"origin","model","checkpoint_sha","split","samples","seed","temperature","max_tokens"} or m["origin"]!=x["origin"] or type(m["model"]) is not str or not m["model"].strip() or len(m["model"])>1024 or m["split"] not in SPLITS or (split is not None and m["split"]!=split) or type(m["samples"]) is not int or m["samples"]!=samples or type(m["seed"]) is not int or type(m["temperature"]) is not float or m["temperature"]!=0.8 or type(m["max_tokens"]) is not int or m["max_tokens"]!=24:raise ValueError("invalid run metadata")
         if x["origin"]=="local-model" and (type(m["checkpoint_sha"]) is not str or not re.fullmatch(r"[a-f0-9]{64}",m["checkpoint_sha"])):raise ValueError("invalid declared checkpoint SHA")
         if x["origin"]=="mock" and m["checkpoint_sha"] is not None:raise ValueError("mock cannot claim checkpoint identity")
         if meta is None:meta=m
@@ -106,15 +129,18 @@ def check_rollouts(path,ts,samples,allow_mock=False,split=None):
         if type(t) is not str or t not in by or type(i) is not int or not 0<=i<samples or i in g[t] or type(r) is not str or len(r)>8192:raise ValueError("invalid, duplicate, or foreign rollout")
         g[t][i]=parse_answer(r)==by[t]["answer"]
     if set(g)!=set(by) or any(set(p)!=set(range(samples)) for p in g.values()):raise ValueError("incomplete rollouts")
-    return {"scores":{t:sum(p.values())/samples for t,p in g.items()},"sha256":sha,"run":meta}
+    return {"scores":{t:sum(p.values())/samples for t,p in g.items()},"sha256":sha.hexdigest(),"run":meta}
 def select(path,out,samples,quota,seed,method,allow_mock=False,exclude=None):
     ts=dataset()["pool"];roll=check_rollouts(path,ts,samples,allow_mock,"pool");scores=roll["scores"]
-    if not 1<=quota<=SPLITS["pool"]:raise ValueError("invalid quota")
+    if type(quota) is not int or not 1<=quota<=SPLITS["pool"]:raise ValueError("invalid quota")
     forbidden=set()
     if exclude is not None:
-        previous=load_line(exclude.read_text(encoding="utf-8"))
+        with exclude.open("rb") as h:raw=h.read(256_001)
+        if len(raw)>256_000:raise ValueError("exclusion receipt too large")
+        previous=load_line(raw.decode("utf-8"))
+        if type(previous) is not dict or previous.get("schema")!=SCHEMA or type(previous.get("selected_ids")) is not list or type(previous.get("excluded_ids",[])) is not list:raise ValueError("invalid exclusion receipt")
         ids=previous["selected_ids"]+previous.get("excluded_ids",[])
-        if type(ids) is not list or any(type(i) is not str for i in ids) or len(set(ids))!=len(ids) or not set(ids)<=set(scores):raise ValueError("invalid exclusion receipt")
+        if any(type(i) is not str for i in ids) or len(set(ids))!=len(ids) or not set(ids)<=set(scores):raise ValueError("invalid exclusion receipt")
         forbidden=set(ids)
     picked=[]
     for f in FAMILIES:
@@ -150,9 +176,10 @@ def mock(path,split,samples):
     """Explicit synthetic fixture; never report as an actual model result."""
     ts=dataset()[split];r=random.Random(23)
     meta={"origin":"mock","model":"synthetic-fixture","checkpoint_sha":None,"split":split,"samples":samples,"seed":23,"temperature":0.8,"max_tokens":24}
-    write_rows(path,[{"id":t["id"],"sample":i,"origin":"mock","run":meta,"response":t["answer"] if r.random() < (int(t["id"][:4],16)%101)/100 else "not a valid answer"} for t in ts for i in range(samples)])
+    if type(samples) is not int or not 5<=samples<=64:raise ValueError("invalid sample count")
+    write_rows(path,({"id":t["id"],"sample":i,"origin":"mock","run":meta,"response":t["answer"] if r.random() < (int(t["id"][:4],16)%101)/100 else "not a valid answer"} for t in ts for i in range(samples)))
 def rollout(path,split,samples,port,model,seed,timeout,deadline,checkpoint_sha):
-    if not 5<=samples<=64 or not 1<=port<=65535 or not 1<=timeout<=120 or not 1<=deadline<=7200 or not model.strip():raise ValueError("invalid rollout settings")
+    if split not in SPLITS or type(samples) is not int or not 5<=samples<=64 or type(port) is not int or not 1<=port<=65535 or type(timeout) not in (int,float) or not 1<=timeout<=120 or type(deadline) not in (int,float) or not 1<=deadline<=7200 or type(model) is not str or not model.strip() or len(model)>1024 or type(seed) is not int:raise ValueError("invalid rollout settings")
     if not re.fullmatch(r"[a-f0-9]{64}",checkpoint_sha):raise ValueError("invalid declared checkpoint SHA")
     if path.exists():raise FileExistsError(path)
     meta={"origin":"local-model","model":model,"checkpoint_sha":checkpoint_sha,"split":split,"samples":samples,"seed":seed,"temperature":0.8,"max_tokens":24}
@@ -177,6 +204,7 @@ def rollout(path,split,samples,port,model,seed,timeout,deadline,checkpoint_sha):
                         r=load_line(raw.decode())["choices"][0]["message"]["content"]
                         if type(r) is not str or len(r)>8192:raise ValueError("invalid response")
                     finally:c.close()
+                    if time.monotonic()-start>=deadline:raise TimeoutError("rollout deadline")
                     f.write(canonical({"id":t["id"],"sample":i,"origin":"local-model","run":meta,"response":r})+"\n");n+=1
             f.flush();os.fsync(f.fileno())
         # File is closed before atomic publication (also on Windows).

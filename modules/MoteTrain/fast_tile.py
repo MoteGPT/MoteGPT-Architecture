@@ -28,12 +28,14 @@ class Decoder:
     def tile(self,layer,lo,hi,*,validated=False):
         if not validated:self.validate_source(layer)
         p,s,t=layer.packed,layer.scales,layer.table;r,w=layer.out_features,layer.in_features
-        if type(lo)!=int or type(hi)!=int or not 0<=lo<hi<=r:raise ValueError('tile geometry')
+        if (type(r)!=int or type(w)!=int or not 1<=r<=262144 or
+                not 1<=w<=65536 or type(lo)!=int or type(hi)!=int or not 0<=lo<hi<=r):
+            raise ValueError('tile geometry')
         # Bound actual pointer buffers, even inside autograd where source
         # validity/version was checked before forward and by saved_tensors.
         n=nf4.sizes(r,w)
         if (p.dtype!=torch.uint8 or p.shape!=(n*32,) or s.dtype!=torch.float32 or s.shape!=(n,) or t.dtype!=torch.float32 or t.shape!=(16,)
-            or any(z.device.type!='cpu' or not z.is_contiguous() for z in (p,s,t))):raise ValueError('bad pointer buffer contract')
+            or any(type(z) is not torch.Tensor or z.requires_grad or z.device.type!='cpu' or not z.is_contiguous() for z in (p,s,t))):raise ValueError('bad pointer buffer contract')
         out=torch.empty((hi-lo,w),dtype=torch.float32,device='cpu')
         rc=self.lib.tile_decode(p.data_ptr(),s.data_ptr(),t.data_ptr(),out.data_ptr(),r,w,lo,hi,self.mode)
         if rc:raise ValueError('C decode refusal '+str(rc))
@@ -66,7 +68,7 @@ class CStream(StreamNF4):
     def __init__(self,src,tile=128,decoder=None):
         super().__init__(src,tile);self.decoder=decoder or Decoder();self.decoder.validate_source(self)
     def forward(self,x):
-        if self._stamp()!=self._bound or type(self.tile)!=int or not 1<=self.tile<=512:raise ValueError('frozen source/tile changed')
+        self._validate_bound()
         if torch.is_inference_mode_enabled():return super().forward(x)
         y=_CStream.apply(x,self.packed,self.scales,self.table,self.out_features,self.in_features,self.tile,self.decoder)
         return y if self.bias is None else y+self.bias

@@ -1,12 +1,15 @@
 """MoteGPT source lab: isolated Windows bootstrap and bounded CPU checks."""
 import argparse
+import codecs
 from collections import Counter, deque
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import queue
+import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -17,6 +20,7 @@ import time
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from mote_registry import MODULES
+from verify_modules import load_manifest, check_all, copy_module, directory, regular_file
 
 ROOT = TOOLS.parent
 STATE = ROOT / ".mote"
@@ -69,42 +73,229 @@ class Console:
             print("\r" + line + " " * max(0, self.width - len(line)), end="", flush=True)
             self.width = len(line)
 
-def run(cmd, ui, tag, cwd=ROOT, timeout=120, extra_env=None):
-    """Stream without waiting for a newline to update elapsed time. All children are bounded."""
+# Bound memory, disk and rendering even for a child emitting arbitrary output.
+# Each queue slot contains at most one fixed-size binary read.
+READ_BYTES = 8192
+QUEUE_SLOTS = 32
+LINE_CHARS = 2048
+LOG_CHARS = 256 * 1024
+LOG_LINES = 2048
+LINE_BREAKS = re.compile(r"[\r\n]")
+
+
+class ProcessTree:
+    """Own only this subprocess tree, not other user jobs."""
+    def __init__(self):
+        self.job = None
+        if os.name == "nt":
+            import ctypes as c
+            from ctypes import wintypes as w
+
+            class Basic(c.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", c.c_longlong),
+                    ("PerJobUserTimeLimit", c.c_longlong),
+                    ("LimitFlags", w.DWORD),
+                    ("MinimumWorkingSetSize", c.c_size_t),
+                    ("MaximumWorkingSetSize", c.c_size_t),
+                    ("ActiveProcessLimit", w.DWORD),
+                    ("Affinity", c.c_size_t),
+                    ("PriorityClass", w.DWORD),
+                    ("SchedulingClass", w.DWORD),
+                ]
+
+            class IO(c.Structure):
+                _fields_ = [(name, c.c_ulonglong) for name in (
+                    "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                    "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+                )]
+
+            class Extended(c.Structure):
+                _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", IO),
+                            ("ProcessMemoryLimit", c.c_size_t), ("JobMemoryLimit", c.c_size_t),
+                            ("PeakProcessMemoryUsed", c.c_size_t), ("PeakJobMemoryUsed", c.c_size_t)]
+
+            self.kernel = c.WinDLL("kernel32", use_last_error=True)
+            self.kernel.CreateJobObjectW.argtypes = [c.c_void_p, w.LPCWSTR]
+            self.kernel.CreateJobObjectW.restype = w.HANDLE
+            self.kernel.SetInformationJobObject.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD]
+            self.kernel.SetInformationJobObject.restype = w.BOOL
+            self.kernel.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+            self.kernel.AssignProcessToJobObject.restype = w.BOOL
+            self.kernel.CloseHandle.argtypes = [w.HANDLE]
+            self.kernel.CloseHandle.restype = w.BOOL
+            self.job = self.kernel.CreateJobObjectW(None, None)
+            if not self.job:
+                raise c.WinError(c.get_last_error())
+            info = Extended()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not self.kernel.SetInformationJobObject(self.job, 9, c.byref(info), c.sizeof(info)):
+                error = c.WinError(c.get_last_error())
+                self.close()
+                raise error
+
+    def popen_options(self):
+        if os.name == "nt":
+            return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        return {"start_new_session": True}
+
+    def attach(self, proc):
+        if os.name == "nt":
+            import ctypes as c
+            if not self.kernel.AssignProcessToJobObject(self.job, int(proc._handle)):
+                error = c.WinError(c.get_last_error())
+                # The wrapper cannot spawn anything until its gate is released.
+                raise error
+
+    def close(self, proc=None, attached=False):
+        if self.job:
+            # Descendants are terminated even when the direct child already exited.
+            self.kernel.CloseHandle(self.job)
+            self.job = None
+        if proc is not None and attached and os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        if proc is not None:
+            proc.wait(timeout=10)
+
+
+def gate_executable():
+    # Windows venv Scripts/python.exe is a redirector which might spawn the
+    # actual interpreter before we can assign it to the Job. Use the actual
+    # base CPython for the gated wrapper, keeping the target command unchanged.
+    executable = Path(sys._base_executable).resolve(strict=True)
+    prefix = Path(sys.base_prefix).resolve(strict=True)
+    if not executable.is_relative_to(prefix):
+        raise Failed("Cannot establish a contained base Python interpreter.")
+    regular_file(executable)
+    return executable
+
+
+def run(cmd, ui, tag, cwd=ROOT, timeout=120, extra_env=None, capture_limit=0):
+    """Stream bounded output with a monotonic timeout and process-tree cleanup."""
     started = time.monotonic()
-    proc = subprocess.Popen([str(x) for x in cmd], cwd=cwd, env={**RUNTIME_ENV, **(extra_env or {})}, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            encoding="utf-8", errors="replace")
-    q = queue.Queue()
+    tree, proc, t, attached = ProcessTree(), None, None, False
+    stop = threading.Event()
+    captured = bytearray() if capture_limit else None
+    q = queue.Queue(maxsize=QUEUE_SLOTS)
+
+    def offer(item):
+        while not stop.is_set():
+            try:
+                q.put(item, timeout=.1)
+                return True
+            except queue.Full:
+                pass
+        return False
+
     def reader():
         try:
-            for line in proc.stdout:
-                q.put(" ".join(line.rstrip().split())[:2048])
+            while not stop.is_set():
+                chunk = proc.stdout.read1(READ_BYTES)
+                if not chunk or not offer(chunk):
+                    break
+        except (OSError, ValueError):
+            if not stop.is_set():
+                offer(Failed(f"{tag}: output read failed"))
         finally:
-            q.put(None)
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
+            offer(None)
+
     tail, last = deque(maxlen=6), "starting"
+    pending, truncated, printed, lines, log_capped = "", False, 0, 0, False
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    next_tick = started
+
+    def accumulate(fragment):
+        nonlocal pending, truncated
+        space = LINE_CHARS - len(pending)
+        pending += fragment[:space]
+        truncated |= len(fragment) > space
+
+    def emit():
+        nonlocal pending, truncated, last, printed, lines, log_capped
+        # Avoid terminal escape sequences and control characters from child output.
+        line = " ".join("".join(ch if ch.isprintable() else " " for ch in pending).split())
+        if truncated:
+            line = line[:LINE_CHARS-16] + " [line clipped]"
+        pending, truncated = "", False
+        if not line:
+            return
+        last = line
+        tail.append(line)
+        if printed + len(line) + 5 > LOG_CHARS or lines >= LOG_LINES:
+            if not log_capped:
+                ui.log("    [child output capped; diagnostics tail retained]")
+                log_capped = True
+            return
+        if ui.verbose:
+            ui.say("    " + line)
+        else:
+            ui.log("    " + line)
+        printed += len(line) + 5
+        lines += 1
+
+    def consume(text):
+        start = 0
+        for match in LINE_BREAKS.finditer(text):
+            accumulate(text[start:match.start()])
+            emit()
+            start = match.end()
+        accumulate(text[start:])
+
     try:
+        command = [str(x) for x in cmd]
+        gated = os.name == "nt"
+        if gated:
+            # Spawn the real command only after Job assignment. This eliminates
+            # the parent-exited/spawned-descendants-before-assign race.
+            child = ("import sys,subprocess; "
+                     "sys.exit(subprocess.call(sys.argv[1:],stdin=subprocess.DEVNULL) "
+                     "if sys.stdin.buffer.read(1)==b'1' else 125)")
+            command = [str(gate_executable()), *PY, "-S", "-c", child, *command]
+        proc = subprocess.Popen(command, cwd=cwd,
+                                env={**RUNTIME_ENV, **(extra_env or {})},
+                                stdin=subprocess.PIPE if gated else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                **tree.popen_options())
+        tree.attach(proc)
+        attached = True
+        if gated:
+            proc.stdin.write(b"1")
+            proc.stdin.close()
+        t = threading.Thread(target=reader, daemon=True, name="mote-output-reader")
+        t.start()
         while True:
-            if time.monotonic() - started > timeout:
+            now = time.monotonic()
+            if now - started > timeout:
                 raise Failed(f"{tag}: timed out after {timeout}s")
             try:
-                line = q.get(timeout=.15)
+                chunk = q.get(timeout=min(.15, max(.001, started+timeout-now)))
             except queue.Empty:
-                line = ""
-            if line is None:
+                chunk = b""
+            if isinstance(chunk, Failed):
+                raise chunk
+            if chunk is None:
+                consume(decoder.decode(b"", final=True))
+                emit()
                 break
-            if line:
-                last = line
-                tail.append(line)
-                if ui.verbose:
-                    ui.say("    " + line)
-                else:
-                    ui.log("    " + line)
-            if ui.live and not ui.verbose:
-                ui.tick(tag, time.monotonic()-started, last)
-        left = max(.25, timeout - (time.monotonic() - started))
+            if chunk:
+                if captured is not None:
+                    if len(captured) + len(chunk) > capture_limit:
+                        raise Failed(f"{tag}: captured output exceeds {capture_limit} bytes")
+                    captured.extend(chunk)
+                consume(decoder.decode(chunk))
+            now = time.monotonic()
+            if ui.live and not ui.verbose and now >= next_tick:
+                ui.tick(tag, now-started, last)
+                next_tick = now + .2
+        left = max(0, timeout - (time.monotonic() - started))
         try:
             code = proc.wait(timeout=left)
         except subprocess.TimeoutExpired as e:
@@ -112,25 +303,47 @@ def run(cmd, ui, tag, cwd=ROOT, timeout=120, extra_env=None):
         if code:
             raise Failed(f"{tag}: exit {code}; " + " / ".join(tail))
     finally:
-        if proc.poll() is None:
-            # Compilers/pip can have children; stop only our own subprocess tree.
-            if os.name == "nt":
-                killer = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
-                subprocess.run([str(killer), "/PID", str(proc.pid), "/T", "/F"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait(timeout=10)
-        t.join(timeout=3)
-        proc.stdout.close()
-        ui.clear()
+        stop.set()
+        try:
+            tree.close(proc, attached)
+        finally:
+            if t is not None:
+                t.join(timeout=3)
+            # Never close a pipe while the reader is still in a blocking read.
+            # Contained descendants should be gone at this point.
+            if proc is not None and (t is None or not t.is_alive()):
+                proc.stdout.close()
+            if proc is not None and proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+            ui.clear()
+            if t is not None and t.is_alive():
+                raise Failed(f"{tag}: output reader did not terminate")
     ui.say(f"    OK  {tag}  ({time.monotonic()-started:.1f}s)")
+    return bytes(captured) if captured is not None else None
+
+
+class SilentConsole:
+    live = verbose = False
+
+    def say(self, text):
+        pass
+
+    def log(self, text):
+        pass
+
+    def clear(self):
+        pass
+
+
+def checked_output(cmd, tag):
+    return run(cmd, SilentConsole(), tag, timeout=30, capture_limit=64*1024)
+
 
 def versions(exe, keys):
     code = ("import importlib.metadata as m,json,sys;d={};\n"
             "for k in sys.argv[1:]:\n try:d[k]=m.version(k)\n except m.PackageNotFoundError:pass\n"
             "print(json.dumps(d))")
-    out = subprocess.check_output([str(exe), *PY, "-c", code, *keys], env=RUNTIME_ENV, timeout=30)
+    out = checked_output([str(exe), *PY, "-c", code, *keys], "package metadata")
     return json.loads(out)
 
 def environment(args, ui):
@@ -142,15 +355,29 @@ def environment(args, ui):
         if not py.is_file():
             if args.offline or args.command == "doctor":
                 raise Blocked("No managed venv. Run MoteGPT.cmd setup or add --use-current for an existing Python.")
-            if ENV.exists():
+            try:
+                ENV.lstat()
+            except FileNotFoundError:
+                pass
+            else:
                 raise Blocked("Incomplete .mote/venv. Inspect it and rename it before retrying setup.")
             ui.say("Creating an isolated .mote/venv ...")
             run([sys.executable, *PY, "-m", "venv", str(ENV)], ui, "create venv", timeout=180)
-        cfg = (ENV / "pyvenv.cfg").read_text(encoding="utf-8")
+        directory(ENV)
+        if os.name == "nt":
+            directory(py.parent)
+            regular_file(py)
+        cfg_path = ENV / "pyvenv.cfg"
+        regular_file(cfg_path)
+        with cfg_path.open("rb") as stream:
+            raw_cfg = stream.read(64*1024+1)
+        if len(raw_cfg) > 64*1024:
+            raise Blocked("Managed venv configuration exceeds size limit.")
+        cfg = raw_cfg.decode("utf-8")
         if "include-system-site-packages=false" not in cfg.replace(" ", "").lower().splitlines():
             raise Blocked("Managed venv is not isolated; rename .mote/venv and rerun setup.")
-        identity = subprocess.check_output([str(py), *PY, "-c",
-            "import json,sys;print(json.dumps([sys.prefix, sys.base_prefix]))"], env=RUNTIME_ENV, timeout=30)
+        identity = checked_output([str(py), *PY, "-c",
+            "import json,sys;print(json.dumps([sys.prefix, sys.base_prefix]))"], "venv identity")
         prefix, base = map(Path, json.loads(identity))
         if prefix.resolve() != ENV.resolve() or prefix.resolve() == base.resolve():
             raise Blocked("Refusing to install outside the managed virtual environment.")
@@ -169,23 +396,31 @@ def environment(args, ui):
                 ui.say("Installing the CPU-only PyTorch wheel from download.pytorch.org ...")
                 run([*pip, "https://download.pytorch.org/whl/cpu", "torch=="+PINS["torch"]],
                     ui, "CPU PyTorch", timeout=1800)
-            if versions(py, PINS) != PINS:
+            installed = versions(py, PINS)
+            if installed != PINS:
                 raise Failed("Installed versions differ from the CPU profile.")
         run([py, *PY, "-m", "pip", "--isolated", "--disable-pip-version-check", "check"], ui, "venv dependency consistency")
-    installed = versions(py, ("torch", "numpy"))
+    if args.use_current:
+        installed = versions(py, ("torch", "numpy"))
+    else:
+        installed = {k: installed[k] for k in ("torch", "numpy") if k in installed}
     ui.say(f"Python: {py} | torch={installed.get('torch','missing')} | numpy={installed.get('numpy','missing')}")
     return py, installed
 
-def integrity(ui):
-    found = json.loads((ROOT / "MODULES.json").read_text(encoding="utf-8"))["modules"]
+def integrity(ui, expected=None):
+    found = load_manifest(ROOT)
+    if expected is not None and found != expected:
+        raise Failed("MODULES.json changed during this run.")
     if set(found) != set(MODULES):
         raise Failed("Registry and MODULES.json name different modules.")
-    actual = {p.name for p in (ROOT/"modules").iterdir() if p.is_dir()}
-    if actual != set(found):
-        raise Failed("Unexpected or missing module directories: " + ", ".join(sorted(actual ^ set(found))))
-    run([sys.executable, *PY, TOOLS / "verify_modules.py"], ui, f"source integrity: {len(found)} modules / {sum(len(m['files']) for m in found.values())} files")
+    started = time.monotonic()
+    count = check_all(ROOT, found)
+    ui.say(f"    OK  source integrity: {len(found)} modules / {count} files  "
+           f"({time.monotonic()-started:.1f}s)")
+    return found
 
-def examine(name, module, py, installed, folder, compiler, ui):
+
+def examine(name, module, py, installed, folder, compiler, ui, manifest=None):
     """Result covers only the named checks. Outside-scope capabilities are always separate."""
     missing = [x for x in module.deps if x not in installed]
     if missing:
@@ -193,7 +428,9 @@ def examine(name, module, py, installed, folder, compiler, ui):
     checked = 0
     skipped = []
     dest = folder/name
-    shutil.copytree(ROOT/"modules"/name, dest, ignore=shutil.ignore_patterns("__pycache__"))
+    if manifest is None:
+        manifest = load_manifest(ROOT)
+    copy_module(ROOT/"modules"/name, dest, manifest[name]["files"])
     for c in module.checks:
         ui.say("  > " + c.name)
         cwd = dest / c.where
@@ -244,15 +481,18 @@ def main(argv):
     if sys.version_info[:2] not in ((3,11),(3,12)) or struct.calcsize("P") != 8:
         print("[BLOCKED] Use 64-bit Python 3.11 or 3.12.", file=sys.stderr)
         return 2
+    STATE.mkdir(exist_ok=True)
+    directory(STATE)
     logs = STATE / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(exist_ok=True)
+    directory(logs)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     with (logs/(stamp+".log")).open("x", encoding="utf-8") as sink:
         ui = Console(args.plain, args.verbose, sink)
         ui.say("MoteGPT / Source Lab   |   CPU only   |   "+args.command)
         ui.say("Log: "+str(Path(sink.name).relative_to(ROOT)))
         start = time.monotonic()
-        integrity(ui)
+        manifest = integrity(ui)
         compiler = shutil.which("gcc")
         ui.say("C compiler: " + (compiler or "not found (optional native checks will skip)"))
         py, installed = environment(args, ui)
@@ -270,14 +510,14 @@ def main(argv):
                 ui.say(f"\n[{number}/{len(names)}] {name}")
                 t = time.monotonic()
                 try:
-                    state, note = examine(name,MODULES[name],py,installed,Path(tmp),compiler,ui)
-                except (Failed,OSError,subprocess.SubprocessError) as e:
+                    state, note = examine(name,MODULES[name],py,installed,Path(tmp),compiler,ui,manifest)
+                except (Failed,OSError,ValueError,subprocess.SubprocessError) as e:
                     state,note = "FAIL",str(e)
                 rows.append((name,state,time.monotonic()-t,note))
                 ui.say("  "+state+"  "+note)
                 if MODULES[name].outside:
                     ui.say("  OUT OF SCOPE: "+MODULES[name].outside)
-        integrity(ui)
+        integrity(ui, manifest)
         ui.say("\nMODULE                  RESULT      TIME   COVERAGE")
         for name,state,seconds,note in rows:
             ui.say(f"{name:<22}  {state:<7} {seconds:6.1f}s  {note[:88]}")

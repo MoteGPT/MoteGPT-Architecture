@@ -18,7 +18,7 @@ class Sketch:
     feature_dim: int
 
     def to(self, device):
-        return Sketch(self.S.to(device), self.R.to(device), self.denominator.to(device),
+        return Sketch(self.S.detach().to(device), self.R.detach().to(device), self.denominator.detach().to(device),
                       self.captured_energy, self.row_count, self.feature_dim)
 
 
@@ -103,7 +103,9 @@ def anchor_penalty(A, B, sketch, scale):
     # Keep anchor loss outside autocast in training. In the FP64 oracle use FP64.
     dtype = torch.float64 if A.dtype == torch.float64 or B.dtype == torch.float64 else torch.float32
     with torch.autocast(A.device.type, enabled=False):
-        S=sketch.S.to(dtype);R=sketch.R.to(dtype);D=sketch.denominator.to(dtype)
+        # Explicitly enforce the sketch-as-constant contract even for a caller
+        # supplying a manually constructed Sketch with autograd history.
+        S=sketch.S.detach().to(dtype);R=sketch.R.detach().to(dtype);D=sketch.denominator.detach().to(dtype)
         if not all(torch.isfinite(v).all().item() for v in (S,R,D)) or D.item()<=0:
             raise ValueError('sketch conversion overflow/underflow')
         z = (B.to(dtype) @ (A.to(dtype) @ S)) * scale - R

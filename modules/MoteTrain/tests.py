@@ -39,4 +39,14 @@ class Tests(unittest.TestCase):
     def test_mutation_after_forward(self):
         l=make(7,8,9);m=CStream(l,3);x=torch.randn(8,requires_grad=True);y=m(x);m.scales[0]+=1
         with self.assertRaises(RuntimeError):y.sum().backward()
+    def test_mutated_geometry(self):
+        l=make(3,7,9)
+        for build in (StreamNF4,CStream):
+            for tile in (-1,0,513,True):
+                m=build(l,3);m.tile=tile
+                with self.assertRaises(ValueError):m(torch.ones(7))
+            m=build(l,3);m.out_features,m.in_features=7,3
+            with self.assertRaises(ValueError):m(torch.ones(3))
+        l.in_features=65537
+        with self.assertRaises(ValueError):Decoder().tile(l,0,1,validated=True)
 if __name__=='__main__':unittest.main()

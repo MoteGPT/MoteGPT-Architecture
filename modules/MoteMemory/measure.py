@@ -2,7 +2,7 @@
 import argparse, json, statistics, time, resource
 from motememory import *
 a=argparse.ArgumentParser();a.add_argument('--arm',choices=['dense','memory'],required=True);a.add_argument('--checkpoint',required=True);a.add_argument('--batch',type=int,default=256);args=a.parse_args()
-with np.load(args.checkpoint,allow_pickle=False) as z:p=dict(z)
+p=load_checkpoint(args.checkpoint,args.arm)
 r=np.random.default_rng(42);x=r.integers(0,256,size=(args.batch,4),dtype=np.int64)
 for _ in range(32):forward(p,x,args.arm)
 times=[]

@@ -56,18 +56,26 @@ class Model:
     def forward(self,x):
         h=np.tanh(x@self.w[0]+self.w[1]);z=h@self.w[2]+self.w[3];z-=z.max(axis=1,keepdims=True)
         p=np.exp(z);p/=p.sum(axis=1,keepdims=True);return h,p
-    def update(self,rows,lr=.002):
-        x,y=vectors(rows);h,p=self.forward(x);n=len(y)
-        loss=-np.log(p[np.arange(n),y]).mean()
-        p[np.arange(n),y]-=1;p/=n
-        t=(p@self.w[2].T)*(1-h*h)
-        grads=[x.T@t,t.sum(0),h.T@p,p.sum(0)]
-        self.step+=1
-        for i,g in enumerate(grads):
-            self.m[i]=.9*self.m[i]+.1*g;self.v[i]=.999*self.v[i]+.001*g*g
-            self.w[i]-=lr*(self.m[i]/(1-.9**self.step))/(np.sqrt(self.v[i]/(1-.999**self.step))+1e-8)
-        if not math.isfinite(loss) or any(not np.isfinite(w).all() for w in self.w):
-            raise FloatingPointError("nonfinite")
+    def update(self,rows,lr=.002,*,vectorizer=None):
+        if not len(rows) or type(lr) not in (int,float) or not math.isfinite(lr) or lr<=0:
+            raise ValueError("invalid batch or learning rate")
+        x,y=(vectors if vectorizer is None else vectorizer)(rows)
+        h,p=self.forward(x);n=len(y)
+        with np.errstate(divide='ignore',invalid='ignore',over='ignore'):
+            loss=-np.log(p[np.arange(n),y]).mean()
+            if not math.isfinite(loss):raise FloatingPointError("nonfinite loss")
+            p[np.arange(n),y]-=1;p/=n
+            t=(p@self.w[2].T)*(1-h*h)
+            grads=[x.T@t,t.sum(0),h.T@p,p.sum(0)]
+            step=self.step+1;ws=[];ms=[];vs=[]
+            for w,m,v,g in zip(self.w,self.m,self.v,grads):
+                m=.9*m+.1*g;v=.999*v+.001*g*g
+                w=w-lr*(m/(1-.9**step))/(np.sqrt(v/(1-.999**step))+1e-8)
+                ws.append(w);ms.append(m);vs.append(v)
+        # Rejected nonfinite updates must not corrupt weights or Adam moments.
+        if any(not np.isfinite(a).all() for a in ws+ms+vs):
+            raise FloatingPointError("nonfinite optimizer state")
+        self.w,self.m,self.v,self.step=ws,ms,vs,step
         return float(loss)
     def digest(self):return hashlib.sha256(b''.join(w.tobytes() for w in self.w)).hexdigest()
     def save(self,path):
@@ -101,31 +109,42 @@ def rank(model,pool,rng,seen):
     return dict(zip(pool,empirical))
 def select(pool,scores,arm,rng,seen):
     chosen=[];records=[]
+    if arm not in ARMS or len(set(pool))!=len(pool):raise ValueError("invalid arm or duplicate candidate")
     for op in (1,2,3):
         candidates=[r for r in pool if r[0]==op and r not in seen]
         if len(candidates)<QUOTA:raise ValueError("not enough valid unique tasks")
+        # Candidate identities are unique and never repeated within an arm.
+        # The original max Hamming similarity is .5 iff either operand has
+        # been seen for the same operation; an exact match is excluded.
+        same=[r for r in seen if r[0]==op]
+        left={r[1] for r in same};right={r[2] for r in same}
+        if arm=='frontier':
+            affinity={r:math.exp(-((scores[r]-.2)**2)/(2*.12**2)) for r in candidates}
         for _ in range(QUOTA):
             if arm=='uniform':
                 r=candidates[int(rng.integers(len(candidates)))]
-            elif arm=='frontier':
+            else:
                 def priority(r):
-                    # Novelty secondary; repeated exact tasks rejected above.
-                    same=[s for s in seen|set(chosen) if s[0]==r[0]]
-                    sim=max((.5*((r[1]==s[1])+(r[2]==s[2])) for s in same),default=0.)
-                    novelty=1-.25*sim
-                    return math.exp(-((scores[r]-.2)**2)/(2*.12**2))*novelty
+                    novelty=.875 if r[1] in left or r[2] in right else 1.
+                    return affinity[r]*novelty
                 r=max(candidates,key=lambda r:(priority(r),r))
-            else:raise ValueError("unknown arm")
-            candidates.remove(r);chosen.append(r);records.append(dict(task=list(r),empirical_success=scores[r]))
+            candidates.remove(r);chosen.append(r);left.add(r[1]);right.add(r[2])
+            records.append(dict(task=list(r),empirical_success=scores[r]))
     rng.shuffle(chosen)
-    assert len(set(chosen))==3*QUOTA and not set(chosen)&seen
+    if len(set(chosen))!=3*QUOTA or set(chosen)&seen:raise ValueError("invalid selection")
     return chosen,records
 def gate(b,a):
     return (a['new']['correct']>=b['new']['correct']+2 and a['new']['nll']<=b['new']['nll']-.03
             and a['old']['correct']>=b['old']['correct']-1 and a['old']['nll']<=b['old']['nll']+.10)
 def paired(b,a):
-    return {k:dict(gained=sum(not x['correct'] and y['correct'] for x,y in zip(b[k]['records'],a[k]['records'])),
-                   lost=sum(x['correct'] and not y['correct'] for x,y in zip(b[k]['records'],a[k]['records']))) for k in ('old','new')}
+    result={}
+    for k in ('old','new'):
+        x,y=b[k]['records'],a[k]['records']
+        if len(x)!=len(y) or any(t['task']!=u['task'] or t['label']!=u['label'] for t,u in zip(x,y)):
+            raise ValueError("paired task identity mismatch")
+        result[k]=dict(gained=sum(not t['correct'] and u['correct'] for t,u in zip(x,y)),
+                       lost=sum(t['correct'] and not u['correct'] for t,u in zip(x,y)))
+    return result
 def run(out,budget):
     start=time.monotonic();parts=splits();out.mkdir(exist_ok=False)
     def check():
@@ -183,10 +202,13 @@ def export_verified(run_dir,output,seed,arm,cycle):
     if receipt['split_sha']!=hashjson(parts):raise ValueError('split identity')
     z=next(z for z in receipt['results'] if z['seed']==seed and z['arm']==arm)
     picked=next(c for c in z['cycles'] if c['cycle']==cycle)
+    if type(picked.get('accepted')) is not bool or type(picked.get('selection')) is not list:
+        raise ValueError('invalid receipt metadata')
     seen=set();rows=[]
     for rec in picked['selection']:
         task=tuple(rec['task']);label=oracle(task)
-        if task not in parts['pool'] or task in seen or not verify(task,label):raise ValueError('invalid export task')
+        success=rec['empirical_success']
+        if task not in parts['pool'] or task in seen or not verify(task,label) or type(success) not in (int,float) or not 0<=success<=1:raise ValueError('invalid export task')
         seen.add(task);op,a,b=task;expr=(f'{a} + {b}',f'{a} - {b}',f'{a} × {b}',f'{a} + 2 × {b}')[op]
         rows.append(dict(task_id=hashjson(task),messages=[dict(role='user',content=f'Вычисли ({expr}) mod 16. Ответь целым числом от 0 до 15.'),dict(role='assistant',content=str(label))],
                          task=list(task),oracle_label=label,scope='synthetic modular arithmetic; experimental, not MERA',seed=seed,arm=arm,cycle=cycle,
