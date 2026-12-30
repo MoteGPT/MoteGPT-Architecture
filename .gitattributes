@@ -1,0 +1,4 @@
+# Vendored SHA manifests cover exact bytes, including historical mixed line endings.
+modules/** -text
+/MoteGPT.cmd text eol=crlf
+/tools/*.py text eol=lf

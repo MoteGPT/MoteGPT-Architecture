@@ -8,6 +8,12 @@ This repository is the source catalogue and integration point. Each component is
 
 **Current scope:** private source review. No pretrained 1B/3B model, model weights, training datasets, tokenizer assets or benchmark answers are distributed here. Research modules are not automatically enabled in the native architecture.
 
+## Windows: one-command source check
+
+Double-click **MoteGPT.cmd**, or run `.\MoteGPT.cmd live` from PowerShell. Requires 64-bit x86 Python 3.11 or 3.12. On first run it creates a local virtual environment, installs pinned CPU dependencies and tests all eight source snapshots. A second run reuses that environment. No GitHub credentials, weights or datasets are requested. GCC (64-bit MinGW-w64 on Windows) also enables the compiled CPU kernel checks; a missing compiler is reported, not installed.
+
+See [launcher commands, exit codes and test scope](docs/launcher.md).
+
 ## Design
 
 | Layer | Component | Responsibility |

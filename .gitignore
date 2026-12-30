@@ -20,3 +20,6 @@ venv/
 runs/
 checkpoints/
 datasets/
+
+# Per-checkout CPU environment and run logs
+/.mote/
