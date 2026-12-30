@@ -2,7 +2,7 @@
 
 **English** · [Русский](README-RU.md)　 /　 [Architecture notes](docs/architecture.md) · [Windows launcher](docs/launcher.md) · [Validation policy](docs/validation.md)
 
-MoteGPT studies how to train, adapt and run small language models on ordinary hardware, with a focus on Russian. This repository puts the native decoder and seven independent research modules in one checkout. Each can be inspected and checked on its own; together they are a source collection, not a released model.
+MoteGPT studies how to train, adapt and run small language models on ordinary hardware, with a focus on Russian. MoteGPT-Architecture is the canonical source repository: the native decoder and seven independent research modules are included directly in one checkout. Each can be inspected and checked on its own; together they are a source collection, not a released model.
 
 ## Run the CPU checks on Windows
 
@@ -19,18 +19,18 @@ For compiled checks, put 64-bit MinGW-w64 GCC on `PATH`. Without it, the portabl
 
 ## Choose a module
 
-The first column opens the snapshot included here. The last opens its standalone repository.
+All eight modules are included locally. No separate repositories need to be cloned. [Verified source inventory and provenance](docs/source-inventory.md).
 
-| Source snapshot | What to inspect | Repository |
-| :-- | :-- | :-- |
-| [Native / Nexus](modules/MoteGPT-Native) | Causal decoder, grouped attention, recurrent execution and [LoRA](modules/MoteGPT-Native/docs/LoRA.md) / [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md). | [Repo ↗](https://github.com/MoteGPT/MoteGPT-Native) |
-| [MoteTrain](modules/MoteTrain) | Tiled NF4 projection and its input gradient for frozen weights on CPU. | [Repo ↗](https://github.com/MoteGPT/MoteTrain) |
-| [MoteDirect](modules/MoteDirect) | Packed INT4/NF4 CPU projections for decoding one token at a time. | [Repo ↗](https://github.com/MoteGPT/MoteDirect) |
-| [MoteReason](modules/MoteReason) | Shared blocks with a fixed number of passes on synthetic graph tasks. | [Repo ↗](https://github.com/MoteGPT/MoteReason) |
-| [MoteMemory](modules/MoteMemory) | Hashed suffix memory vs. dense and n-gram baselines in small byte-level models. | [Repo ↗](https://github.com/MoteGPT/MoteMemory) |
-| [PEFT Research](modules/MoteGPT-PEFT-Research) | PrefixVJP reuses a shared prefix; Anchor studies which adapter changes a local penalty can constrain. | [Repo ↗](https://github.com/MoteGPT/MoteGPT-PEFT-Research) |
-| [MoteFrontier](modules/MoteFrontier) | Generation, verification and difficulty-based selection of synthetic curriculum tasks. | [Repo ↗](https://github.com/MoteGPT/MoteFrontier) |
-| [MoteEval](modules/MoteEval) | Strict answer parsing and paired comparisons on Russian-language tasks. | [Repo ↗](https://github.com/MoteGPT/MoteEval) |
+| Module | What to inspect |
+| :-- | :-- |
+| [Native / Nexus](modules/MoteGPT-Native) | Causal decoder, grouped attention, recurrent execution and [LoRA](modules/MoteGPT-Native/docs/LoRA.md) / [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md). |
+| [MoteTrain](modules/MoteTrain) | Tiled NF4 projection and its input gradient for frozen weights on CPU. |
+| [MoteDirect](modules/MoteDirect) | Packed INT4/NF4 CPU projections for decoding one token at a time. |
+| [MoteReason](modules/MoteReason) | Shared blocks with a fixed number of passes on synthetic graph tasks. |
+| [MoteMemory](modules/MoteMemory) | Hashed suffix memory vs. dense and n-gram baselines in small byte-level models. |
+| [PEFT Research](modules/MoteGPT-PEFT-Research) | PrefixVJP reuses a shared prefix; Anchor studies which adapter changes a local penalty can constrain. |
+| [MoteFrontier](modules/MoteFrontier) | Generation, verification and difficulty-based selection of synthetic curriculum tasks. |
+| [MoteEval](modules/MoteEval) | Strict answer parsing and paired comparisons on Russian-language tasks. |
 
 ## Read the results
 

@@ -2,7 +2,7 @@
 
 [English](README.md) · **Русский**　 /　 [Устройство архитектуры](docs/architecture.md) · [Запуск на Windows](docs/launcher.md) · [Правила проверки](docs/validation.md)
 
-Мы разрабатываем компактные языковые модели для обычных компьютеров, с упором на русский язык. Здесь собраны наш декодер и семь отдельных исследовательских модулей. Их можно изучать и проверять по отдельности. Это исходный код, а не готовая модель со всеми восемью технологиями.
+Мы разрабатываем компактные языковые модели для обычных компьютеров, с упором на русский язык. MoteGPT-Architecture — основной репозиторий: наш декодер и семь исследовательских модулей собраны в одном проекте. Их можно изучать и проверять по отдельности. Это исходный код, а не готовая модель со всеми восемью технологиями.
 
 ## Как проверить код на Windows
 
@@ -19,18 +19,18 @@
 
 ## Где искать нужный код
 
-Слева открывается копия модуля в этом проекте, справа его отдельный репозиторий.
+Все восемь модулей находятся внутри проекта: отдельные репозитории клонировать не нужно. [Состав и происхождение исходников](docs/source-inventory.md).
 
-| Исходники | Что внутри | Репозиторий |
-| :-- | :-- | :-- |
-| [Native / Nexus](modules/MoteGPT-Native) | Каузальный декодер, групповое внимание, повтор блоков и [LoRA](modules/MoteGPT-Native/docs/LoRA.md) / [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md). | [Репо ↗](https://github.com/MoteGPT/MoteGPT-Native) |
-| [MoteTrain](modules/MoteTrain) | Умножение на замороженную NF4-матрицу по блокам и градиент по входу на CPU. | [Репо ↗](https://github.com/MoteGPT/MoteTrain) |
-| [MoteDirect](modules/MoteDirect) | Упакованные INT4/NF4-проекции для генерации по одному токену на CPU. | [Репо ↗](https://github.com/MoteGPT/MoteDirect) |
-| [MoteReason](modules/MoteReason) | Блоки с общими весами и заданным числом проходов на синтетических графах. | [Репо ↗](https://github.com/MoteGPT/MoteReason) |
-| [MoteMemory](modules/MoteMemory) | Хеш-память по суффиксам против плотной модели и n-грамм на байтовом тексте. | [Репо ↗](https://github.com/MoteGPT/MoteMemory) |
-| [PEFT Research](modules/MoteGPT-PEFT-Research) | PrefixVJP переиспользует общий префикс; Anchor ограничивает изменения адаптера на выбранных проекциях. | [Репо ↗](https://github.com/MoteGPT/MoteGPT-PEFT-Research) |
-| [MoteFrontier](modules/MoteFrontier) | Генерация синтетических задач, проверка ответов и отбор по сложности. | [Репо ↗](https://github.com/MoteGPT/MoteFrontier) |
-| [MoteEval](modules/MoteEval) | Строгий разбор ответов и попарное сравнение моделей на русскоязычных задачах. | [Репо ↗](https://github.com/MoteGPT/MoteEval) |
+| Модуль | Что внутри |
+| :-- | :-- |
+| [Native / Nexus](modules/MoteGPT-Native) | Каузальный декодер, групповое внимание, повтор блоков и [LoRA](modules/MoteGPT-Native/docs/LoRA.md) / [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md). |
+| [MoteTrain](modules/MoteTrain) | Умножение на замороженную NF4-матрицу по блокам и градиент по входу на CPU. |
+| [MoteDirect](modules/MoteDirect) | Упакованные INT4/NF4-проекции для генерации по одному токену на CPU. |
+| [MoteReason](modules/MoteReason) | Блоки с общими весами и заданным числом проходов на синтетических графах. |
+| [MoteMemory](modules/MoteMemory) | Хеш-память по суффиксам против плотной модели и n-грамм на байтовом тексте. |
+| [PEFT Research](modules/MoteGPT-PEFT-Research) | PrefixVJP переиспользует общий префикс; Anchor ограничивает изменения адаптера на выбранных проекциях. |
+| [MoteFrontier](modules/MoteFrontier) | Генерация синтетических задач, проверка ответов и отбор по сложности. |
+| [MoteEval](modules/MoteEval) | Строгий разбор ответов и попарное сравнение моделей на русскоязычных задачах. |
 
 ## Как читать результаты
 
