@@ -17,6 +17,10 @@ Double-click **`MoteGPT.cmd`** in the project folder. Use Windows x64 with 64-bi
 
 For compiled checks, put 64-bit MinGW-w64 GCC on `PATH`. Without it, the portable checks still run and missing C coverage is marked **PARTIAL**. The launcher does not use a GPU or fetch model assets. [Offline setup, exit codes and exact coverage →](docs/launcher.md)
 
+## Cloud compute
+
+[Cloud configuration planner and portable native training](docs/cloud-compute.md): estimate memory and fixed global batch for Modal, Templar, CloudRift, and local hardware. The cloud catalog does not allocate resources. Accelerator support requires actual device checks; archived CPU research modules remain separately scoped.
+
 ## Choose a module
 
 All eight modules are included locally. No separate repositories need to be cloned. [Verified source inventory and provenance](docs/source-inventory.md).
