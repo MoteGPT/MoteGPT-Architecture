@@ -1,0 +1,72 @@
+MoteGPT Noncommercial Code License 1.0
+Copyright (c) 2027 MoteGPT
+
+1. Scope
+
+This license covers the original MoteGPT software code provided with it,
+including the architecture implementation, modules, scripts, tests and
+modifications to that code ("Code"). Each copyright holder grants only
+rights they control. Third-party code and dependencies remain subject to
+their own terms. This license does not license datasets, artwork, trademarks
+or other non-code material.
+
+2. Free noncommercial use
+
+Subject to the conditions below, the copyright holders grant you a worldwide,
+nonexclusive, royalty-free copyright license to use, run, copy, study, modify
+and distribute the Code, with or without changes, solely for noncommercial
+purposes outside Corporate Use. No application is required for these uses.
+Examples include personal projects, teaching and independent academic
+research that meet these conditions. You may train, fine-tune, evaluate and
+run models with the Code for these purposes.
+
+3. Corporate and commercial use
+
+"Corporate Use" means use by or on behalf of a for-profit business, including
+by its employees or contractors acting for it. It includes internal evaluation,
+research, prototyping, training and deployment, even without sales or revenue.
+An employee's independent personal project is not Corporate Use merely because
+the person is employed.
+
+"Commercial Use" means use directed toward commercial advantage or monetary
+compensation, regardless of who uses the Code. Examples include developing a
+commercial product, providing paid services or doing paid client work.
+
+Before any Corporate Use or Commercial Use of the Code, including modified
+copies, request and obtain separate written permission from MoteGPT at
+MoteGPT.ai@gmail.com. Describe the applicant, the relevant components and
+the intended use. A request, an automated reply or silence is not permission.
+Any approval applies only within its written terms.
+
+4. Sharing and attribution
+
+When distributing the Code or modified Code, retain all applicable copyright,
+license and attribution notices, include this license in full, identify the
+MoteGPT project and disclose your changes. Distribute the covered Code and
+your modifications to it under this same license, without additional
+restrictions. Each recipient receives these permissions directly from the
+applicable copyright holders. This condition does not extend to separate,
+independent works merely distributed alongside the Code.
+
+5. Models, outputs and independent implementations
+
+This license imposes no restrictions on independently produced model weights,
+checkpoints or outputs merely because the Code was used to create them.
+Using or distributing those artifacts without the Code does not by itself
+require permission under this license. Any Code included in an artifact or
+used to train or run a model remains subject to sections 2 through 4.
+Other rights and obligations, including those concerning training data, may
+apply. This license does not restrict ideas, methods or independently written
+implementations that do not copy protected expression from the Code.
+
+6. Other rights and disclaimer
+
+All rights not expressly granted are reserved. Nothing in this license
+limits rights you have under applicable law or separately granted rights,
+including applicable platform rights to view and fork a public repository.
+
+To the fullest extent permitted by law, the Code is provided "as is",
+without warranties of any kind, express or implied, including merchantability,
+fitness for a particular purpose and noninfringement. To the fullest extent
+permitted by law, the copyright holders are not liable for claims or damages
+arising from the Code or its use.

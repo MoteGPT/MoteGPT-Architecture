@@ -71,4 +71,6 @@ Asset-free checks: `python -B -m unittest -v test_native_inference nexus.test_rc
 - **N30 memory accounting:** the [N30 notes](nexus/N30_QUICKSTART_RU.md) calculate 132 to 36 MiB for selected saved boundary inputs. This is not a measurement of peak system RAM or VRAM. The adapter code does not establish a full-model CUDA speedup.
 - **Provenance:** [SOURCE_MANIFEST.json](SOURCE_MANIFEST.json) records the selected original files before the maintenance changes. It is historical provenance, not a current-file verifier or RC5 release manifest. The current [root module inventory](../../MODULES.json) pins the maintained public checkout. Tokenizers, trained weights, checkpoints, data, private logs and reports are omitted; historical data acquisition, remote-teacher and UI scripts are outside this checkout.
 
-Source distribution. The archive contained no project license; this repository adds no license grant. Third-party terms and attributions still apply.
+The original archive contained no project license. Third-party terms and attributions still apply.
+
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

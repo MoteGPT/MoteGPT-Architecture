@@ -36,4 +36,6 @@ Both streamed wrappers reject mutated row geometry and invalid tile sizes before
 
 The earlier S2 run was **1.47–1.98× as fast as S1** on selected large, isolated projections. Tiny paired forward/backward updates matched S1. Neither result predicts end-to-end training speed, GPU performance or memory use for a full model. The fixture installer is restricted to the original Tiny setup; do not apply it to a working model.
 
-Source: Workbench Night TrainS2. The NF4 codebook originates in QLoRA / bitsandbytes. No new license grant.
+Source: Workbench Night TrainS2. The NF4 codebook originates in QLoRA / bitsandbytes. Third-party terms still apply.
+
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

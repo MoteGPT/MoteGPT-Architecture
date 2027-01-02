@@ -41,4 +41,6 @@ python -B -m unittest -v tests
 
 **Reference result:** all eight candidate adapters failed the independent acceptance test. Selecting tasks near the target solve rate did not establish better model quality. No Nanbeige or MERA gain has been measured here.
 
-Source: Frontier Lab R1/R2. This repository distributes the generator and experiment code, not raw tasks or saved weights. No license grant is added here.
+Source: Frontier Lab R1/R2. This repository distributes the generator and experiment code, not raw tasks or saved weights.
+
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

@@ -22,4 +22,4 @@ The last command starts local Gloo workers. Allow loopback connections. For full
 - Keep local inputs in `datasets/` or `private/` and outputs in `runs/`. Check `git status --short` and `git diff --cached` for private content. Only include fixtures you have permission to share.
 - Follow the [validation policy](docs/validation.md) for performance and quality claims. Include hardware, precision, workload and the baseline.
 
-Source availability does not grant a general redistribution license. Preserve existing notices and third-party terms.
+The [MoteGPT Noncommercial Code License](LICENSE) permits noncommercial sharing of code and changes outside corporate use under the same terms. Preserve attribution, describe changes and include the license. Corporate or commercial use requires prior written permission from [MoteGPT.ai@gmail.com](mailto:MoteGPT.ai@gmail.com). Third-party terms still apply.

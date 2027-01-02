@@ -39,4 +39,4 @@ In the archived effort experiment, the **requested-depth** router answered **4,0
 
 The [frozen-weight replay tests](effort/tests.py) are retained for users with the original fixture. Checkpoints are not distributed. Source: MoteGPT NEXT P1 and Frontier Lab R1.
 
-No license grant is added in this source snapshot.
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

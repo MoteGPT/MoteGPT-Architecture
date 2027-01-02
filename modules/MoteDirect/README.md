@@ -41,4 +41,6 @@ The shared incremental session retains only K/V storage on prefill, not the dead
 
 The tests use generated inputs. Trained weights are not included; reproducing the full quantization-aware distillation (QAD) experiment also requires the original training and teacher artifacts.
 
-Source: Workbench Night Direct. NF4 codebook: QLoRA / bitsandbytes. No new license grant.
+Source: Workbench Night Direct. NF4 codebook: QLoRA / bitsandbytes. Third-party terms still apply.
+
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

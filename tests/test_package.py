@@ -26,7 +26,10 @@ class SourceKit(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(kit.read(name)).hexdigest(), digest)
                     self.assertNotIn("..", Path(name).parts)
                     self.assertNotIn(Path(name).parts[0], {"runs", "datasets", "private", ".mote"})
-                    self.assertIn(Path(name).suffix, {".py", ".md", ".cmd", ".json", ".jsonl", ".txt"})
+                    if name != "LICENSE":
+                        self.assertIn(Path(name).suffix, {".py", ".md", ".cmd", ".json", ".jsonl", ".txt"})
+                for notice in ("LICENSE", "docs/license-ru.md"):
+                    self.assertEqual(kit.read(notice), (Path(__file__).resolve().parents[1]/notice).read_bytes())
                 self.assertCountEqual(kit.namelist(), [*names, "SHA256SUMS"])
                 self.assertCountEqual(
                     [name for name in names if name.endswith(".jsonl")],

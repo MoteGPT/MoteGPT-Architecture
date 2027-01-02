@@ -5,7 +5,7 @@
       "path": "modules/MoteDirect",
       "files": {
         ".gitignore": "82814fbb12c879f9f41f22fb69e852850780b38df2587f870e2972f9ed0001ae",
-        "README.md": "d4e9e288da734b29d743a2b4beeffab98d9a49d14f0d7f95da3a072ab6c0e7d1",
+        "README.md": "fe4151847d22310251bc52c1123f8ffd65ee40655e955416b201b8736f4997c0",
         "assets/card.svg": "f3b93547d87505c2523ec3c499c881ea47b1883f1e16c78f71717659689aa764",
         "int4/direct.c": "003d43cd7b83e6b7fd155bdf24a37de1274006daadf6868bada6cc9a4c83cbe4",
         "int4/direct_runtime.py": "8a2e9d2ca0b107a0612f7f339e5acf1b17f9b9b46cb06beec29f8abba67594aa",
@@ -26,7 +26,7 @@
       "path": "modules/MoteEval",
       "files": {
         ".gitignore": "82814fbb12c879f9f41f22fb69e852850780b38df2587f870e2972f9ed0001ae",
-        "README.md": "34767dde24633e61cead95711aa84edcdcd1f0f573c54251a1e910b32fbc9ad7",
+        "README.md": "ee69e26d2e90a47b4cb42206c9bcb138514664709902e1ade8a0ebf9e67984b2",
         "assets/card.svg": "2f8d9cb9963b33bf7c6715ee7ec2943749e26adae06e56817ce282c619da82cd",
         "local_run.py": "e0d555ec94ec141fcbe0a125b77f51280583ad8531d5cf06ddbde60fa227d724",
         "score.py": "56c93dceaa9abf31b3729d248f9cbf79925f3f47f40ac8393146def5e86039ce",
@@ -37,7 +37,7 @@
       "path": "modules/MoteFrontier",
       "files": {
         ".gitignore": "82814fbb12c879f9f41f22fb69e852850780b38df2587f870e2972f9ed0001ae",
-        "README.md": "d59f4d0e105715add61bea1957b6e3d6933ce751e4555edc9897397f09202341",
+        "README.md": "fe1324710acb8395c2f79b6064fc96f39ad81866eab17129422d59d4021e7afc",
         "assets/card.svg": "d5dddc51a7d599b8e49c6c89a615bc58b449ace27d69496b147b0437acd9f660",
         "evolve/capacity_control.py": "c144a4bf584c61502064c1476b8c87ccab017f872fafac53688f87cd0fe31cbe",
         "evolve/evolve_r2.py": "4c3e822544da66df3d07ba8188dfa36131559ed1fb137631cbd570a34920fe94",
@@ -54,7 +54,7 @@
         "CHECKPOINT_RC_RU.md": "0e6f16b3bc3813998bcee66d506d68dce7c7eb1b234b8c221f5f5afc09d7e0ca",
         "CPU-HEAD-CACHE-RU.md": "359db6bdac78fd3eb9da1148c8e8bda23935adbff32b930a7fda7d6ffad5da1a",
         "MOTE_RC_ENGINE_QA_RU.md": "b813f23e84ab8f6d429e23a3d09685c142fa9abcf70d110fb48dae04dc59d455",
-        "README.md": "535306b8115837befb09323c48448673df6096a46c0002e9484f72a2a4d5fb4b",
+        "README.md": "e71f491b65b4d2679dccd19fe83b305e3cadd76b089e414ee6c9da3abb812232",
         "SOURCE_MANIFEST.json": "0a66e9bd9a16eba911712bdead95012ebc7e2b5d7cfa5ed81b19c18d1f45bd0c",
         "assets/card.svg": "027fc53a54d832d10dfebeb24d49c600944f09406ba45488d50ada244fbd70bd",
         "checkpoint_contract.py": "49528f0b03a5c1b3cf8ac084e9ce56642b2d7265cbd26b4a10094e603066a5e9",
@@ -262,7 +262,7 @@
       "path": "modules/MoteGPT-PEFT-Research",
       "files": {
         ".gitignore": "9c8f5a5a5968493368199fa217d512ac580372ae098409e656c857f44e90b032",
-        "README.md": "b309b728aa945a16ef858de452239a299d616a5e76069e515a78ea0d3d546c5f",
+        "README.md": "70043720bb6d97a0087e1cb4d37bea151281cfc00da5afc0bca05c43a20b6cd7",
         "anchor/mote_anchor.py": "4cfa4339ddb04455b67f94d5832da2055cb7f46da2a8ea1ee46ecde56b226033",
         "anchor/mote_anchor_prox.py": "694b41831235e7b41cd54293e1a7d1f543359b15aeacac37aea8324e2ab83ae9",
         "anchor/test_anchor.py": "6cc6372d95076c9bd53e3861430dd441c2572b13567ceeef79e666dd39d4b203",
@@ -286,7 +286,7 @@
       "path": "modules/MoteMemory",
       "files": {
         ".gitignore": "82814fbb12c879f9f41f22fb69e852850780b38df2587f870e2972f9ed0001ae",
-        "README.md": "c2631f0664699fe4b2926305188b9155abdc391da472c946bf1656a3c7929001",
+        "README.md": "68c92606f31eaef0b57daba0ad2fc17d9c062325f5485a9a2adba546eb43f86f",
         "assets/card.svg": "0311a6baf1b778855f4d5db17abf03d48b86101b20d1e5d63c4f38228eba0737",
         "measure.py": "d4d46eeb69b47a7fe76b3abafacb4de51701b1f17cb7168908e68c9776863ea9",
         "motememory.py": "54e121777ead89924ed17f93fce60716b02f7d838e59a3b8acfa7e5666490aa6",
@@ -298,7 +298,7 @@
       "path": "modules/MoteReason",
       "files": {
         ".gitignore": "82814fbb12c879f9f41f22fb69e852850780b38df2587f870e2972f9ed0001ae",
-        "README.md": "50b9ed67fb7b8f5cb61ddf57671620193afa4edcbe80ab85c05c4b3a60b107ab",
+        "README.md": "c6f01a85ffa4fd723726a3c532d05f2e3d130d299dcc6e242d80a19ed79a6575",
         "assets/card.svg": "90b2b9d8e3cfc7a88064bd02e058fe2ec5e937aea9a94cb5bce93f728ef48ee4",
         "effort/effort.py": "bdd0630ab34a1cc7b803475f3b4330e32c18d962f4b45d64cc42716ffd1a4da4",
         "effort/evaluate.py": "3caf7e4a8fc0bd8bf115bc5c0495ef3129ae7e266e95bff4e2451df5f03a704a",
@@ -316,7 +316,7 @@
       "path": "modules/MoteTrain",
       "files": {
         ".gitignore": "82814fbb12c879f9f41f22fb69e852850780b38df2587f870e2972f9ed0001ae",
-        "README.md": "f1f986a0fc6b8cb1979347223fbf7cba1e669ef95d79bab9c557d408d63c40a0",
+        "README.md": "79e783a3b9242cf5deae6e3ce30fdc41e1b87053d8311957a979550b2ff52fca",
         "assets/card.svg": "094132dc200f5236178d17720fb582951e3faecc2fec35786a5bd4bfd236e0ee",
         "decode.c": "f49eb65236495cc43522dcf80745347a7154165a0ee00a256973e6cee8669ed3",
         "fast_tile.py": "07ec1c9735321a2e5296ecc62bef668d092b3677d9d8fcf2c9400e5e9e002528",

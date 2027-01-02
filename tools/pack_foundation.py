@@ -11,6 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 # Use explicit paths to keep private datasets, credentials, runs and logs outside.
 INCLUDE = """
+LICENSE docs/license-ru.md
 Foundation.cmd FoundationChat.cmd
 docs/foundation.md docs/foundation-ru.md docs/gpu.md docs/production-plan-ru.md
 examples/foundation-mini.jsonl examples/diagnostic.jsonl

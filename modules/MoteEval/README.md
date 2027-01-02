@@ -36,4 +36,6 @@ python -B score.py compare --suite suite.json --base base.jsonl --tuned tuned.js
 
 The original diagnostic used 127 eligible tasks across five domains. Its questions, source extracts, answer keys and outputs are not distributed. This repository is a local evaluator, not an official MERA runner or leaderboard result.
 
-Source: Workbench Night Eval. No license grant is added here.
+Source: Workbench Night Eval.
+
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

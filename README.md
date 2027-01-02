@@ -8,7 +8,8 @@
   <a href="#run-tiny">Quickstart</a>　·　
   <a href="docs/gpu.md">GPU benchmarks</a>　·　
   <a href="docs/foundation.md">Training guide</a>　·　
-  <a href="#research-notes">Research</a>
+  <a href="#research-notes">Research</a>　·　
+  <a href="#license">License</a>
 </p>
 
 **Train, fine-tune and serve a Russian–English Transformer.** MoteGPT includes the [Native decoder](modules/MoteGPT-Native/model.py), a byte-level tokenizer, [training loop](tools/cloud_train.py) and local chat API. Start with the [tiny conversations](examples/foundation-mini.jsonl) or prepare your own corpus.
@@ -115,4 +116,10 @@ To check file hashes alone, run `python tools/verify_modules.py`. The [recorded 
 
 [![CPU checks](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml/badge.svg?branch=main)](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml)　 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Project history](docs/project-history.md)
 
-The repository includes source and small fixtures. Private corpora, fitted tokenizers, model weights and benchmark answers are excluded. No new license is granted. Third-party terms still apply.
+## License
+
+**Free for noncommercial use outside a business.** You can study, run, modify and share the code under the [MoteGPT Noncommercial Code License 1.0](LICENSE). Keep attribution, document changes and include the same license when sharing.
+
+**Companies and commercial projects need prior written permission**, including internal business trials. Email [MoteGPT.ai@gmail.com](mailto:MoteGPT.ai@gmail.com?subject=MoteGPT%20license%20request) with your name or organization, components and intended use. Wait for written approval before starting.
+
+The license applies to code. It places no additional restrictions on weights or outputs you produce yourself. Third-party terms still apply.

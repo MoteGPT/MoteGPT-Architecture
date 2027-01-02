@@ -33,4 +33,4 @@ python -B motememory.py train --corpus pg46.txt --output results-3200 --steps 32
 
 The trainer runs both neural arms on seeds 1701 and 1709 and writes per-arm checkpoints and `results.json`, including the n-gram baseline. For a shorter first run, use `--steps 800` and a different output directory; its losses are not the table above. No corpus or weights are included. Source: Frontier Lab MoteMemory R1.
 
-No license grant is added in this source snapshot.
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).

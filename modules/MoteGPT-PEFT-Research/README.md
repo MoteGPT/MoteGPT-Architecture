@@ -41,4 +41,4 @@ python -B test_hooks_r1a.py --out hook-results.json
 
 Use new output filenames for each run. These figures apply to the pinned, single-thread FP32 CPU fixture, not general SFT or GPU training. The trained Anchor R4 fixture, corpus, optimizer state and full lifecycle wrapper are outside this source snapshot. Sources: MotePrefixVJP R1a and MoteAnchor R4 (core only).
 
-No license grant is added in this source snapshot.
+Original MoteGPT code: [noncommercial license](../../LICENSE). Corporate or commercial use requires [prior written permission](mailto:MoteGPT.ai@gmail.com).
