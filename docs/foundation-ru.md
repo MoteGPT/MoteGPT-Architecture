@@ -69,6 +69,21 @@ BPE обучается только на train. Пять служебных ID �
 
 Параметры выше воспроизводят размер пилота. Число шагов подбирайте под размер своего корпуса. В `manifest.json` указаны число полных окон, объём целей и отброшенный хвост. За одно обновление берётся `batch × accum × world_size` окон. При переходе через границу эпохи последние строки дополняются началом следующей перестановки. Повторные предъявления учитываются отдельно от объёма уникальных данных. Версии tiny, pilot и core заданы в [profiles.json](../foundation/profiles.json). У tiny ёмкость словаря 4096, а фактическое число активных ID зависит от корпуса. У pilot и core требуется полный словарь 32000.
 
+### Профили с общими весами
+
+При возобновлении обучения проверяется хеш кода тренера. Для точного продолжения используйте исходную ревизию. Чтобы начать новый этап, экспортируйте веса на той ревизии и загрузите их в модель с тем же профилем.
+
+В `tiny-loop`, `pilot-loop` и `core-loop` число физических блоков уменьшено вдвое. Модель проходит через весь стек два раза, сохраняя для каждого вызова отдельный KV-кеш. Выберите профиль на этапе `prepare` и сохраняйте его при SFT. Обычная и повторная архитектуры требуют разных чекпоинтов.
+
+```powershell
+.\Foundation.cmd prepare --profile tiny-loop --input examples/foundation-mini.jsonl --out datasets/tiny-loop
+.\Foundation.cmd train --data datasets/tiny-loop --out runs/loop --device cuda:0 --precision bf16 --fast --fused --checkpointing --steps 3 --every 1 --batch 2
+.\Foundation.cmd export --device cuda:0 --checkpoint runs/loop/latest.pt --data datasets/tiny-loop --out runs/loop/bundle
+.\Foundation.cmd check-graph --device cuda:0 --bundle runs/loop/bundle --out runs/loop/graph.json --steps 8
+```
+
+В [сравнении на RTX 5060](shared-depth.md) при той же глубине вычислений чекпоинт Pilot уменьшился на 30,1%, пик памяти при плотных целях — на 9,3%. В отдельном тесте поиска значений по ключу на меньшей модели при 800 шагах обучения лучше сработал короткий вариант без повторов. Для пересчёта таблиц выполните `python tools/review_depth.py`.
+
 ### Диалоговое обучение
 
 ```powershell

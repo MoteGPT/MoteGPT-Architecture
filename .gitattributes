@@ -10,5 +10,6 @@ modules/** -text
 /tests/*.py text eol=lf
 /.github/workflows/*.yml text eol=lf
 /docs/foundation*.md text eol=lf
+/docs/results/*.json text eol=lf
 /docs/pilot-recipes-ru.md text eol=lf
 /docs/production-plan-ru.md text eol=lf

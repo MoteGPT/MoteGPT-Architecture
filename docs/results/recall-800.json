@@ -1,0 +1,212 @@
+{
+  "device": "NVIDIA GeForce RTX 5060",
+  "torch": "2.11.0+cu128",
+  "numpy": "2.3.5",
+  "steps": 800,
+  "batch": 64,
+  "seeds": [
+    44,
+    45,
+    46
+  ],
+  "results": [
+    {
+      "seed": 44,
+      "variant": "shallow",
+      "unique_blocks": 2,
+      "calls": 2,
+      "parameters": 245764,
+      "checkpoint_bytes": 2971543,
+      "validation_loss": 0.014557435235474259,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2048,
+          "both_correct": 1024
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 1991,
+          "both_correct": 983
+        }
+      }
+    },
+    {
+      "seed": 44,
+      "variant": "loop",
+      "unique_blocks": 2,
+      "calls": 4,
+      "parameters": 245764,
+      "checkpoint_bytes": 2971671,
+      "validation_loss": 1.2575408220291138,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 1175,
+          "both_correct": 401
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 575,
+          "both_correct": 129
+        }
+      }
+    },
+    {
+      "seed": 44,
+      "variant": "dense",
+      "unique_blocks": 4,
+      "calls": 4,
+      "parameters": 483336,
+      "checkpoint_bytes": 5841463,
+      "validation_loss": 0.014449958107434213,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2048,
+          "both_correct": 1024
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 1922,
+          "both_correct": 936
+        }
+      }
+    },
+    {
+      "seed": 45,
+      "variant": "shallow",
+      "unique_blocks": 2,
+      "calls": 2,
+      "parameters": 245764,
+      "checkpoint_bytes": 2971543,
+      "validation_loss": 0.01305601152125746,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2048,
+          "both_correct": 1024
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 1980,
+          "both_correct": 973
+        }
+      }
+    },
+    {
+      "seed": 45,
+      "variant": "loop",
+      "unique_blocks": 2,
+      "calls": 4,
+      "parameters": 245764,
+      "checkpoint_bytes": 2971671,
+      "validation_loss": 0.0223004047293216,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2048,
+          "both_correct": 1024
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 1625,
+          "both_correct": 722
+        }
+      }
+    },
+    {
+      "seed": 45,
+      "variant": "dense",
+      "unique_blocks": 4,
+      "calls": 4,
+      "parameters": 483336,
+      "checkpoint_bytes": 5841463,
+      "validation_loss": 0.010507095546927303,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2048,
+          "both_correct": 1024
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 2001,
+          "both_correct": 990
+        }
+      }
+    },
+    {
+      "seed": 46,
+      "variant": "shallow",
+      "unique_blocks": 2,
+      "calls": 2,
+      "parameters": 245764,
+      "checkpoint_bytes": 2971543,
+      "validation_loss": 0.034920606296509504,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2046,
+          "both_correct": 1022
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 1824,
+          "both_correct": 872
+        }
+      }
+    },
+    {
+      "seed": 46,
+      "variant": "loop",
+      "unique_blocks": 2,
+      "calls": 4,
+      "parameters": 245764,
+      "checkpoint_bytes": 2971671,
+      "validation_loss": 0.012364994618110359,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 2048,
+          "both_correct": 1024
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 1978,
+          "both_correct": 966
+        }
+      }
+    },
+    {
+      "seed": 46,
+      "variant": "dense",
+      "unique_blocks": 4,
+      "calls": 4,
+      "parameters": 483336,
+      "checkpoint_bytes": 5841463,
+      "validation_loss": 0.9543922170996666,
+      "recall": {
+        "4": {
+          "pairs": 1024,
+          "correct": 1395,
+          "both_correct": 517
+        },
+        "8": {
+          "pairs": 1024,
+          "correct": 800,
+          "both_correct": 215
+        }
+      }
+    }
+  ],
+  "sha256": {
+    "depth_study.py": "7d230839b1e78b108925e503ce62727320e27ccf0b68adf03df2fa8cc4ba9977",
+    "cloud_train.py": "896dec682cee25c45430fa01a40234580271b4851f3bd77b70d2be0ed20d8ec9",
+    "depth.py": "13818eb046f3037c5b0ebe28fb5c69494bf1560653606630a106a6546b1c3e5f",
+    "training_policy.py": "af2c5031d6c38ab7b9158264a363a232b879a5d537d6bb759bc70bea677e27cc",
+    "model.py": "cc7e85067a8101a28d683b9f9c6f629aa6d4418b695b11b05fa9b855d86553cb",
+    "gpu_training.py": "49da3297c2951a03ecb7f7a8f06e71bff8d9fed86c094f824bf9a08acbd3d368"
+  },
+  "triton": "3.8.0"
+}

@@ -40,6 +40,21 @@ python -m foundation train --device cpu --data datasets/sft --init runs/base/bun
 
 These short runs exercise the training pipeline. The larger Pilot experiments require separate data and weights. The private import commands and evaluation suites are optional.
 
+## Shared-depth profiles
+
+Exact resume checks the trainer source hash. Resume existing runs on the revision that created them. For a new training phase, export the weights on that revision and initialize a matching model from the bundle.
+
+`tiny-loop`, `pilot-loop` and `core-loop` are experimental alternatives to the standard profiles. Each runs its physical stack twice. Select the profile at data preparation and keep it through SFT, export and inference. Standard and loop checkpoints are distinct. See the [experiment](shared-depth.md) before choosing a variant.
+
+```shell
+python -m foundation prepare --profile tiny-loop --input examples/foundation-mini.jsonl --out datasets/tiny-loop
+python -m foundation train --data datasets/tiny-loop --out runs/loop --device cuda:0 --precision bf16 --fast --fused --checkpointing --steps 3 --every 1 --batch 2
+python -m foundation export --device cuda:0 --checkpoint runs/loop/latest.pt --data datasets/tiny-loop --out runs/loop/bundle
+python -m foundation check-graph --device cuda:0 --bundle runs/loop/bundle --out runs/loop/graph.json --steps 8
+```
+
+These are engineering checks. For CPU use `--device cpu`, omit `--precision bf16 --fast --fused` and replace `check-graph` with the CPU verification command above using the loop paths.
+
 ## Local API
 
 ```shell

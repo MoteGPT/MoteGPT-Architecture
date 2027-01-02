@@ -8,21 +8,28 @@
   <a href="#run-tiny">Quickstart</a>　·　
   <a href="docs/gpu.md">GPU benchmarks</a>　·　
   <a href="docs/foundation.md">Training guide</a>　·　
-  <a href="#research-notes">Research</a>　·　
+  <a href="docs/shared-depth.md">Research</a>　·　
   <a href="#license">License</a>
 </p>
 
 **Train, fine-tune and serve a Russian–English Transformer.** MoteGPT includes the [Native decoder](modules/MoteGPT-Native/model.py), a byte-level tokenizer, [training loop](tools/cloud_train.py) and local chat API. Start with the [tiny conversations](examples/foundation-mini.jsonl) or prepare your own corpus.
 
-| [Profile](foundation/profiles.json) | Parameters | Context | Use |
-| :--- | ---: | ---: | :--- |
-| Tiny | 999,432 | 128 | Reproduce training, restart and export |
-| Pilot | 41.2M | 1,024 | Test pretraining and dialogue fine-tuning |
-| Core | 990.4M | 1,024 | [Plan a larger run](docs/cloud-compute.md) |
+### Can six blocks do the work of twelve?
+
+`pilot-loop` runs the same six blocks twice. In a local RTX 5060 experiment it kept 12 block calls and reduced the full training checkpoint **from 494 MB to 345 MB**. The shallow control was faster and won the longer-budget recall test on a smaller model. We keep all three variants in the comparison.
+
+[Read the experiment](docs/shared-depth.md) · [Inspect raw runs](docs/results) · [Recompute the tables](tools/review_depth.py) · [Architecture](docs/architecture.md)
+
+| [Profile](foundation/profiles.json) | Standard | Shared depth | Block calls | Context |
+| :--- | ---: | ---: | ---: | ---: |
+| Tiny | 999,432 | 761,860 | 4 | 128 |
+| Pilot | 41.2M | 28.8M | 12 | 1,024 |
+| Core · [planned](docs/cloud-compute.md) | 990.4M | 528.0M | 28 | 1,024 |
 
 These are model configurations. The repository ships source and examples; you train the weights.
 
-### Same prompt, different checkpoints
+<details>
+<summary><b>What does Tiny say after 60, 120 and 240 steps?</b></summary>
 
 | SFT step | `Hello!` | `Кто ты?` · Who are you? |
 | ---: | :--- | :--- |
@@ -31,6 +38,8 @@ These are model configurations. The repository ships source and examples; you tr
 | 240 | Hi! How is your day going? | Я MoteGPT,, небольшая языковая модель. |
 
 These are greedy replies from one [Tiny demo](foundation/demo.py), with trailing spaces removed. Even the double comma came from the model. Both questions appear in training, so this shows memorization. Results can vary between runs.
+
+</details>
 
 ## Run Tiny
 

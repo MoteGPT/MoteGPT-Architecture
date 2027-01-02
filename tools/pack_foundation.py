@@ -14,6 +14,8 @@ INCLUDE = """
 LICENSE docs/license-ru.md
 Foundation.cmd FoundationChat.cmd
 docs/foundation.md docs/foundation-ru.md docs/gpu.md docs/production-plan-ru.md
+docs/shared-depth.md docs/results/pilot-depth.json docs/results/recall-400.json docs/results/recall-800.json
+tools/review_depth.py tools/emmy_probe.py tools/test_cloud_ddp.py
 examples/foundation-mini.jsonl examples/diagnostic.jsonl
 tools/cloud_profiles.py tools/cloud_train.py tools/training_policy.py tools/pack_foundation.py
 tools/gpu_training.py tools/benchmark_gpu.py tools/depth.py tools/depth_study.py

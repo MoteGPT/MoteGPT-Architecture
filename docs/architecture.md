@@ -32,6 +32,12 @@ Key-value heads are shared between query heads, reducing the logical K/V payload
 
 V2 adds a delta over a pinned backbone along with local attention, optional memory and routing. V2.5 provides a ring-cache implementation for local attention layers; global layers retain their prefix. V3 contains additional state and reasoning experiments. These modules preserve their original implementation and source contracts, not interchangeable production designs.
 
+## Shared depth in Foundation
+
+The [loop profiles](../foundation/profiles.json) halve the number of physical blocks and make two ordered passes. For `pilot-loop`, a token visits blocks `0…5` twice. `n_layer` counts unique blocks. `len(model.blocks)` counts calls and KV slots. The [stack](../tools/depth.py) registers each parameter once while preserving a separate attention history per visit. Native source snapshots remain unchanged.
+
+The [controlled comparison](shared-depth.md) covers gradient equivalence, checkpoint size, activation memory, repeated execution and held-out retrieval. `tools/cloud_train.py --layers 6 --passes 2` gives 12 calls. Pass `--layers 12` to the standalone **memory planner** when estimating that configuration and supply the physical parameter count. `python -m foundation plan --profile pilot-loop` handles both quantities automatically when given a provider or probe and global batch.
+
 ## Nexus and PEFT
 
 [`nexus/encoder.py`](../modules/MoteGPT-Native/nexus/encoder.py) implements the original grouped attention reference over paired causal windows. In the archived Pilot20 path 14 physical blocks are used, and the 8 central blocks may be revisited: the default two passes execute 22 block calls. The refinement residual uses a learned bounded gate. Model parameter count and executed compute are therefore different quantities.

@@ -1,10 +1,23 @@
 # Cloud compute: plan first, train after the hardware gate
 
-MoteGPT has two separate execution surfaces. The existing Windows launcher runs
-the source-only CPU validation suite. The cloud tools below inspect a target
-machine and run the native **reference** decoder from scratch on local token
-IDs. They do not prove that the historical CPU-only research kernels work on
-any accelerator.
+Foundation supports standard and [shared-depth](shared-depth.md) Native profiles.
+The [CUDA trainer](gpu.md) adds an optional Triton implementation. The commands
+below inspect a target machine and run on local token IDs. The Windows launcher
+checks the archived research modules independently.
+
+For a fixed 32,768 positions per update, compare `core` with `core-loop`:
+
+```shell
+python -m foundation plan --profile core-loop --global-batch 32 --checkpointing --provider templar --gpu H100 --gpus 1
+python -m foundation plan --profile core-loop --global-batch 32 --checkpointing --provider cloudrift --gpu RTX-5090 --gpus 1
+```
+
+Repeat with `--profile core` and compare the reported precision before comparing
+memory. At nominal 32 GB the planner may select FP32 for Core and BF16 for Core
+Loop. The loop retains 28 calls but stores 14 blocks. The corresponding FP32
+gradient vectors are 3.96 GB and 2.11 GB (decimal), respectively. These are
+payload sizes, not measurements of link traffic. Recheck with `--probe cuda`
+in place of provider, GPU and count on the actual node.
 
 ## Provider inventory (2026-12-30)
 
