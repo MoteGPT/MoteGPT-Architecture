@@ -59,6 +59,7 @@ def parser():
     for k,v in (("batch",1),("accum",1),("every",100),("horizon",0),("warmup",0),
                 ("seed",41),("threads",1),("val-batches",10000)):
         cmd.add_argument("--"+k,type=int,default=v)
+    cmd.add_argument("--fast", action="store_true", help="CUDA BF16 with Triton, fused GQA and compact SFT")
     for k in ("checkpointing","fused","ddp"):
         cmd.add_argument("--"+k,action="store_true")
     cmd.add_argument("--init",type=Path,help="Compatible exported model to start a new phase")

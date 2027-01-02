@@ -1,17 +1,25 @@
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/header.png">
-  <img src="assets/mote.gif" width="100%" alt="MoteGPT Architecture — Train a language model on your own CPU. A pixel moth hovers beside a smiling computer.">
+  <img src="assets/mote.gif" width="100%" alt="MoteGPT Architecture — Small language models. From scratch to chat.">
 </picture>
 
 <p align="center">
   <a href="README-RU.md"><b>Русский</b></a>　·　
   <a href="#run-tiny">Quickstart</a>　·　
-  <a href="docs/architecture.md">Architecture</a>　·　
+  <a href="docs/gpu.md">GPU benchmarks</a>　·　
   <a href="docs/foundation.md">Training guide</a>　·　
   <a href="#research-notes">Research</a>
 </p>
 
-**What can a model with 999,432 parameters learn on your laptop?** MoteGPT lets you watch a four-layer Transformer go from random weights to its first Russian and English replies. The [training conversations](examples/foundation-mini.jsonl), [decoder](modules/MoteGPT-Native/model.py) and [training loop](tools/cloud_train.py) are all here.
+**Train, fine-tune and serve a Russian–English Transformer.** MoteGPT includes the [Native decoder](modules/MoteGPT-Native/model.py), a byte-level tokenizer, [training loop](tools/cloud_train.py) and local chat API. Start with the [tiny conversations](examples/foundation-mini.jsonl) or prepare your own corpus.
+
+| [Profile](foundation/profiles.json) | Parameters | Context | Use |
+| :--- | ---: | ---: | :--- |
+| Tiny | 999,432 | 128 | Reproduce training, restart and export |
+| Pilot | 41.2M | 1,024 | Test pretraining and dialogue fine-tuning |
+| Core | 990.4M | 1,024 | [Plan a larger run](docs/cloud-compute.md) |
+
+These are model configurations. The repository ships source and examples; you train the weights.
 
 ### Same prompt, different checkpoints
 
@@ -21,7 +29,7 @@
 | 120 | Hi! How is your day going? | Я MoteGPT,, Мира! |
 | 240 | Hi! How is your day going? | Я MoteGPT,, небольшая языковая модель. |
 
-These are greedy replies from one [Tiny demo](foundation/demo.py) on CPU, with trailing spaces removed. Even the double comma came from the model. Both questions appear in training, so this shows memorization. Results can vary between runs.
+These are greedy replies from one [Tiny demo](foundation/demo.py), with trailing spaces removed. Even the double comma came from the model. Both questions appear in training, so this shows memorization. Results can vary between runs.
 
 ## Run Tiny
 
@@ -33,13 +41,19 @@ cd MoteGPT-Architecture
 python -m venv .venv
 ```
 
-Activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Then run:
+Activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Install [PyTorch 2.11.0 for your hardware](https://pytorch.org/get-started/previous-versions/), then `python -m pip install -r foundation/requirements.txt`.
+
+| Hardware | Device | Training |
+| :--- | :--- | :--- |
+| NVIDIA · CUDA | `cuda:0` | FP32, FP16, BF16 or [Triton acceleration](docs/gpu.md) |
+| AMD · ROCm | `cuda:0` | Standard PyTorch path; [probe support](docs/cloud-compute.md) on your device |
+| CPU | `cpu` | FP32 reference and local testing |
+
+Set `CUBLAS_WORKSPACE_CONFIG=:4096:8` for the [CUDA reproducibility demo](docs/foundation.md#cuda-demo). Replace `cuda:0` in both commands to run on another device.
 
 ```shell
-python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r foundation/requirements.txt
-python -m foundation demo --device cpu --out runs/demo
-python -m foundation chat --device cpu --bundle runs/demo/bundle
+python -m foundation demo --device cuda:0 --out runs/demo
+python -m foundation chat --device cuda:0 --bundle runs/demo/bundle
 ```
 
 Try **`Hello!`** or **`Кто ты?`**. Use `/reset` between questions to clear the 128-token context and `/exit` to quit. Pick a fresh output directory for each demo.
@@ -61,7 +75,7 @@ Look in `runs/demo/demo.json` for `resume_equal`, `verification.weights_equal` a
 | I want to… | Start here |
 | :--- | :--- |
 | Train on my own conversations | [Data format, restart and supervised fine-tuning](docs/foundation.md#training-and-recovery) |
-| Use a GPU | [CUDA setup](docs/foundation.md#cuda-demo) · [Plan GPU memory and batch size](docs/cloud-compute.md) |
+| Accelerate training | [BF16, Triton and memory measurements](docs/gpu.md) · [Multi-GPU planning](docs/cloud-compute.md) |
 | Connect a local application | [Chat completions and streaming on localhost](docs/foundation.md#local-api) |
 | Read the implementation | [Tokenizer](foundation/codec.py) · [Checkpoints](foundation/training.py) · [Inference](foundation/runtime.py) |
 

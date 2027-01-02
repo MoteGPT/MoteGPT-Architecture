@@ -8,6 +8,21 @@ Foundation связывает собственный Native-декодер, то
 
 В примерах ниже `cuda:0` означает первую видеокарту. При недоступной CUDA автоматического перехода на CPU нет. Для `demo` и `chat` можно явно указать `--device cpu` и убрать `--cuda-graph`. Исторический `MoteGPT.cmd` запускает отдельные проверки исходников.
 
+### Ускоренное обучение
+
+На NVIDIA с аппаратным BF16 доступны `--fast` и `--fused`. Первый включает ядра Triton для нормализации Q/K, RoPE и кросс-энтропии, групповое внимание через Flash или cuDNN и проекцию только целевых позиций при SFT. Второй включает объединённый AdamW. Для Linux используйте совместимую с PyTorch версию Triton. На Windows тестировался сторонний порт `python -m pip install triton-windows==3.8.0.post28`.
+
+```powershell
+python tools/benchmark_gpu.py --steps 60
+.\Foundation.cmd prepare --profile tiny --input examples/foundation-mini.jsonl --out datasets/base
+.\Foundation.cmd train --data datasets/base --out runs/fast --device cuda:0 --precision bf16 --fast --fused --batch 2 --steps 20 --every 10
+.\Foundation.cmd resume --data datasets/base --out runs/fast --steps 30
+```
+
+На RTX 5060 в [синтетическом тесте Pilot](gpu.md) после прогрева скорость выросла на 45% для плотных целей и на 57% для маски. С учётом всех расходов короткий запуск с маской оказался медленнее. Сравните оба режима на своей задаче. Округление BF16 меняет траекторию обучения. Восстановление требует исходной версии тренера и ядер. Для перехода со старого запуска экспортируйте веса в его окружении и начните новую фазу с `--init`.
+
+Без `--fast` работает обычный режим PyTorch. Для AMD нужна сборка ROCm с `--device cuda:0`, для CPU укажите `--device cpu --precision fp32` без `--fused`. Проверка ROCm на реальной карте ещё требуется.
+
 ### Сквозной пример
 
 ```powershell

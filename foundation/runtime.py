@@ -50,7 +50,7 @@ def checkpoint_model(checkpoint, data, manifest, device="cpu"):
     if type(payload["step"]) is not int or payload["step"] < 1:
         raise ValueError("Invalid training step")
     model = trainer.Nano1M(cfg).eval().to(device)
-    state = {k:v.to(device) for k,v in payload["model"].items()}
+    state = payload["model"]
     trainer.verify_state(state, model)
     model.load_state_dict(state, strict=True)
     return model, identity, payload["step"]
@@ -135,7 +135,7 @@ class Engine:
         self.device = torch.device(device)
         cfg, _ = geometry(self.manifest["profile"])
         self.model = Nano1M(cfg).eval().to(self.device)
-        state = load_file(str(path/WEIGHTS), device=str(self.device))
+        state = load_file(str(path/WEIGHTS), device="cpu")
         trainer.verify_state(state, self.model)
         self.model.load_state_dict(state, strict=True)
         self.model.requires_grad_(False)

@@ -4,6 +4,8 @@
 
 Run commands from the project root using Python 3.11 x64. For CPU, install PyTorch 2.11.0 from the CPU wheel index and run `python -m pip install -r foundation/requirements.txt`. For NVIDIA, use a separate environment with the [PyTorch build](https://pytorch.org/get-started/previous-versions/) for your driver, then install the same requirements. Check `python -c "import torch; print(torch.cuda.is_available())"` before choosing CUDA. Device selection is explicit; CUDA failures stop the run.
 
+For faster NVIDIA training, see [Triton setup, performance and memory measurements](gpu.md). The optional `--fast` flag applies to `train`. For a CPU-only environment, install `python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu` before the requirements.
+
 ## CUDA demo
 
 Set `CUBLAS_WORKSPACE_CONFIG` to `:4096:8` before starting Python (`$env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'` in PowerShell or `export CUBLAS_WORKSPACE_CONFIG=:4096:8` in Bash).

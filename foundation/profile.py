@@ -50,7 +50,7 @@ def measure(data, updates=12):
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1., error_if_nonfinite=True, foreach=False)
             if step == 0:
                 first = total
-                grad = torch.cat([p.grad.detach().flatten() for p in net.parameters()]).cpu()
+                grad = torch.cat([p.grad.detach().flatten().cpu() for p in net.parameters()])
             opt.step()
             final = total
         torch.cuda.synchronize(dev)

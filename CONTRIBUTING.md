@@ -4,7 +4,7 @@ Bug reports and proposed changes can be written in English or Russian. Include t
 
 ## Local checks
 
-Use Python 3.11 x64 and the [CPU setup](README.md) from the repository root. The first command only needs the standard library.
+Use Python 3.11 x64 and the [Foundation setup](docs/foundation.md) from the repository root. The first command only needs the standard library. The [GPU checks](docs/gpu.md) skip automatically without compatible hardware and Triton.
 
 ```shell
 python tools/verify_modules.py

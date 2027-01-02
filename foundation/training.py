@@ -1,14 +1,14 @@
 """Persist a portable training recipe and journal around the shared native trainer."""
 from __future__ import annotations
 
-from contextlib import redirect_stdout
 import io
 import json
-from pathlib import Path
 import platform
 import shutil
 import sys
 import time
+from contextlib import contextmanager, redirect_stdout
+from pathlib import Path
 
 from tools import cloud_train as c
 
@@ -16,7 +16,8 @@ from .corpus import verify_data
 from .files import publish, read, sha, write
 from .runtime import VOCAB, WEIGHTS, geometry, validate_bundle
 
-RECORDED = "device precision lr batch accum every horizon warmup seed val_batches fused checkpointing ddp threads".split()
+RECORDED = ("device", "precision", "lr", "batch", "accum", "every", "horizon", "warmup",
+            "seed", "val_batches", "fused", "checkpointing", "ddp", "threads")
 
 
 class Journal(io.TextIOBase):
@@ -42,7 +43,7 @@ class Journal(io.TextIOBase):
 
 def make_recipe(data, *, device="cpu", precision="fp32", lr=.001, batch=1, accum=1,
                 every=100, horizon=0, warmup=0, seed=41, val_batches=10000, init=None,
-                fused=False, checkpointing=False, ddp=False, threads=1):
+                fused=False, checkpointing=False, ddp=False, threads=1, fast=False):
     m = verify_data(data)
     if m["task"] == "sft" and not init:
         raise ValueError("SFT requires a verified initial bundle")
@@ -52,15 +53,34 @@ def make_recipe(data, *, device="cpu", precision="fp32", lr=.001, batch=1, accum
             raise ValueError("Initial model does not match profile and tokenizer")
         if m["task"] == "sft" and base["data_sha256"] != m["parent"]:
             raise ValueError("SFT must start from the matching pretraining release")
-    return dict(schema="mote-run-1", profile=m["profile"], task=m["task"], device=device,
-                precision=precision, lr=lr, batch=batch, accum=accum, every=every,
-                horizon=horizon, warmup=warmup, seed=seed, val_batches=val_batches,
-                fused=fused, checkpointing=checkpointing, ddp=ddp, threads=threads,
-                dataset_sha=sha(data/"manifest.json"),
-                init_sha=sha(init/WEIGHTS) if init else None,
-                trainer_sha=sha(Path(c.__file__)), policy_sha=sha(Path(c.policy.__file__)),
-                native_sha=sha(c.NATIVE/"model.py"), python=platform.python_version(),
-                torch=str(c.torch.__version__), numpy=c.np.__version__)
+    return {
+        "schema": "mote-run-1", "profile": m["profile"], "task": m["task"], "device": device,
+        "fast": fast, "fast_sha": sha(Path(c.__file__).with_name("gpu_training.py")) if fast else None,
+        "precision": precision, "lr": lr, "batch": batch, "accum": accum, "every": every,
+        "horizon": horizon, "warmup": warmup, "seed": seed, "val_batches": val_batches,
+        "fused": fused, "checkpointing": checkpointing, "ddp": ddp, "threads": threads,
+        "dataset_sha": sha(data/"manifest.json"),
+        "init_sha": sha(init/WEIGHTS) if init else None,
+        "trainer_sha": sha(Path(c.__file__)), "policy_sha": sha(Path(c.policy.__file__)),
+        "native_sha": sha(c.NATIVE/"model.py"), "python": platform.python_version(),
+        "torch": str(c.torch.__version__), "numpy": c.np.__version__,
+    }
+
+
+@contextmanager
+def memory_limit(config, rank, fraction):
+    if fraction is None:
+        yield
+        return
+    if not 0 < fraction <= 1 or not config.device.startswith("cuda"):
+        raise ValueError("Use a VRAM fraction in (0,1] with a CUDA device")
+    device = c.select_device(config, rank)
+    previous = c.torch.cuda.get_per_process_memory_fraction(device)
+    c.torch.cuda.set_per_process_memory_fraction(fraction, device)
+    try:
+        yield
+    finally:
+        c.torch.cuda.set_per_process_memory_fraction(previous, device)
 
 
 def train(data: Path, out: Path, steps: int, *, resume=False, verbose=True, vram_fraction=None, **kwargs):
@@ -80,7 +100,7 @@ def train(data: Path, out: Path, steps: int, *, resume=False, verbose=True, vram
     for k, v in options.items():
         args.extend(["--"+k.replace("_","-"), str(v)])
     for flag, enabled in (("--resume",resume),("--ddp",r["ddp"]),("--fused-adamw",r["fused"]),
-                          ("--activation-checkpoint",r["checkpointing"])):
+                          ("--activation-checkpoint",r["checkpointing"]),("--fast",r["fast"])):
         if enabled:
             args.append(flag)
     if init:
@@ -91,10 +111,11 @@ def train(data: Path, out: Path, steps: int, *, resume=False, verbose=True, vram
     config = c.parser().parse_args(args)
     c.validate_args(config)
     rank, world = c.topology(config)
-    if vram_fraction is not None:
-        if not 0 < vram_fraction <= 1 or not config.device.startswith("cuda"):
-            raise ValueError("Use a VRAM fraction in (0,1] with a CUDA device")
-        c.torch.cuda.set_per_process_memory_fraction(vram_fraction, c.select_device(config,rank))
+    with memory_limit(config, rank, vram_fraction):
+        return _execute(config, rank, world, out, resume, r, verbose, started, vram_fraction)
+
+
+def _execute(config, rank, world, out, resume, r, verbose, started, vram_fraction):
     if not rank:
         if resume:
             if read(out/"recipe.json") != r:
@@ -120,7 +141,7 @@ def train(data: Path, out: Path, steps: int, *, resume=False, verbose=True, vram
 def resume_run(data: Path, out: Path, steps: int, *, init=None, verbose=True, vram_fraction=None):
     r = read(out/"recipe.json")
     return train(data, out, steps, resume=True, init=init, verbose=verbose, vram_fraction=vram_fraction,
-                 **{k:r[k] for k in RECORDED})
+                  fast=r.get("fast", False), **{k:r[k] for k in RECORDED})
 
 
 def recover(data: Path, run: Path, out: Path, init=None):
@@ -129,7 +150,7 @@ def recover(data: Path, run: Path, out: Path, init=None):
         raise FileNotFoundError(run)
     with c.locked_checkpoint(run/"latest.pt"):
         r = read(run/"recipe.json")
-        if r != make_recipe(data, init=init, **{k:r[k] for k in RECORDED}):
+        if r != make_recipe(data, init=init, fast=r.get("fast", False), **{k:r[k] for k in RECORDED}):
             raise ValueError("Recovery requires the original training recipe")
         previous = run/"latest.previous.pt"
         cfg, count = geometry(r["profile"])
@@ -145,6 +166,7 @@ def recover(data: Path, run: Path, out: Path, init=None):
             identity = state["identity"]
             if (identity["model"]!=cfg.to_dict() or identity["dataset_sha"]!=r["dataset_sha"]
                     or identity["params"]!=count or identity["initial_sha"]!=r["init_sha"]
+                    or identity.get("fast_sha")!=r["fast_sha"]
                     or identity["runner_sha"]!=r["trainer_sha"] or identity["policy_sha"]!=r["policy_sha"]):
                 raise ValueError("Previous checkpoint identity differs")
             model = c.Nano1M(cfg).to(r["device"])

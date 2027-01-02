@@ -1,17 +1,25 @@
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/header.png">
-  <img src="assets/mote.gif" width="100%" alt="MoteGPT Architecture — обучение языковой модели на своём процессоре. Пиксельный мотылёк летает рядом с улыбающимся компьютером.">
+  <img src="assets/mote.gif" width="100%" alt="MoteGPT Architecture — компактные языковые модели от обучения с нуля до чата.">
 </picture>
 
 <p align="center">
   <a href="README.md"><b>English</b></a>　·　
   <a href="#запуск-tiny">Быстрый старт</a>　·　
-  <a href="docs/architecture.md">Архитектура</a>　·　
+  <a href="docs/gpu.md">Замеры GPU</a>　·　
   <a href="docs/foundation-ru.md">Обучение</a>　·　
   <a href="#эксперименты">Эксперименты</a>
 </p>
 
-**Чему научится модель на 999 432 параметра на обычном ноутбуке?** В MoteGPT можно проследить весь путь четырёхслойного трансформера от случайных весов до первых реплик на русском и английском. В репозитории есть [учебные диалоги](examples/foundation-mini.jsonl), [декодер](modules/MoteGPT-Native/model.py) и [цикл обучения](tools/cloud_train.py).
+**Обучите русско-английский трансформер с нуля, дообучите его на диалогах и подключите к приложению.** В MoteGPT есть [декодер Native](modules/MoteGPT-Native/model.py), байтовый токенизатор, [тренер](tools/cloud_train.py) и локальный API. Начните с [учебных диалогов](examples/foundation-mini.jsonl) или подготовьте свой корпус.
+
+| [Профиль](foundation/profiles.json) | Параметры | Контекст | Назначение |
+| :--- | ---: | ---: | :--- |
+| Tiny | 999 432 | 128 | Проверка обучения, восстановления и экспорта |
+| Pilot | 41,2 млн | 1 024 | Предобучение и эксперименты с диалогами |
+| Core | 990,4 млн | 1 024 | [Планирование крупного запуска](docs/cloud-compute.md) |
+
+В таблице приведены конфигурации моделей. В репозитории есть исходники и примеры, веса создаются при обучении.
 
 ### Одни и те же вопросы на разных шагах обучения
 
@@ -21,7 +29,7 @@
 | 120 | Hi! How is your day going? | Я MoteGPT,, Мира! |
 | 240 | Hi! How is your day going? | Я MoteGPT,, небольшая языковая модель. |
 
-Это ответы из одного [запуска Tiny](foundation/demo.py) на CPU с жадным декодированием. Убраны только пробелы в конце строк. Даже двойную запятую поставила сама модель. Оба вопроса есть в обучающей выборке, поэтому пример показывает запоминание. В другом запуске ответы могут отличаться.
+Это ответы из одного [запуска Tiny](foundation/demo.py) с жадным декодированием. Убраны только пробелы в конце строк. Даже двойную запятую поставила сама модель. Оба вопроса есть в обучающей выборке, поэтому пример показывает запоминание. В другом запуске ответы могут отличаться.
 
 ## Запуск Tiny
 
@@ -33,13 +41,19 @@ cd MoteGPT-Architecture
 python -m venv .venv
 ```
 
-Активируйте окружение через `.\.venv\Scripts\Activate.ps1` в PowerShell или `source .venv/bin/activate` в Bash. Затем выполните:
+Активируйте окружение через `.\.venv\Scripts\Activate.ps1` в PowerShell или `source .venv/bin/activate` в Bash. Установите [PyTorch 2.11.0 для своего оборудования](https://pytorch.org/get-started/previous-versions/), затем выполните `python -m pip install -r foundation/requirements.txt`.
+
+| Оборудование | Устройство | Обучение |
+| :--- | :--- | :--- |
+| NVIDIA · CUDA | `cuda:0` | FP32, FP16, BF16 или [ускорение Triton](docs/gpu.md) |
+| AMD · ROCm | `cuda:0` | Обычный режим PyTorch, [проверьте поддержку](docs/cloud-compute.md) на своей карте |
+| CPU | `cpu` | Эталонный режим FP32 и локальные тесты |
+
+Для [демо на CUDA](docs/foundation-ru.md#сквозной-пример) задайте `CUBLAS_WORKSPACE_CONFIG=:4096:8`. Для запуска на другом устройстве замените `cuda:0` в обеих командах.
 
 ```shell
-python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r foundation/requirements.txt
-python -m foundation demo --device cpu --out runs/demo
-python -m foundation chat --device cpu --bundle runs/demo/bundle
+python -m foundation demo --device cuda:0 --out runs/demo
+python -m foundation chat --device cuda:0 --bundle runs/demo/bundle
 ```
 
 Попробуйте **`Кто ты?`** или **`Hello!`**. Команда `/reset` очищает контекст на 128 токенов, `/exit` закрывает чат. Для повторного запуска демо выберите новый каталог.
@@ -61,7 +75,7 @@ python -m foundation chat --device cpu --bundle runs/demo/bundle
 | Задача | С чего начать |
 | :--- | :--- |
 | Обучить модель на своих диалогах | [Подготовка корпуса, продолжение обучения и SFT](docs/foundation-ru.md) |
-| Запустить на видеокарте | [Настройка CUDA](docs/foundation-ru.md#запуск) · [Рецепты Pilot](docs/pilot-recipes-ru.md) · [Расчёт памяти](docs/cloud-compute.md) |
+| Ускорить обучение | [BF16, Triton и замеры памяти](docs/gpu.md) · [Рецепты Pilot](docs/pilot-recipes-ru.md) · [Расчёт памяти](docs/cloud-compute.md) |
 | Подключить локальное приложение | [Чат и потоковая выдача через HTTP](docs/foundation-ru.md#локальные-варианты) |
 | Разобраться в коде | [Токенизация](foundation/codec.py) · [Сохранение](foundation/training.py) · [Генерация](foundation/runtime.py) |
 

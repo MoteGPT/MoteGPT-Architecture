@@ -12,9 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Use explicit paths to keep private datasets, credentials, runs and logs outside.
 INCLUDE = """
 Foundation.cmd FoundationChat.cmd
-docs/foundation.md docs/foundation-ru.md docs/production-plan-ru.md
+docs/foundation.md docs/foundation-ru.md docs/gpu.md docs/production-plan-ru.md
 examples/foundation-mini.jsonl examples/diagnostic.jsonl
 tools/cloud_profiles.py tools/cloud_train.py tools/training_policy.py tools/pack_foundation.py
+tools/gpu_training.py tools/benchmark_gpu.py tests/test_acceleration.py
 modules/MoteGPT-Native/model.py modules/MoteGPT-Native/native_inference.py
 modules/MoteGPT-Native/v2/incremental.py modules/MoteEval/score.py modules/MoteEval/local_run.py
 foundation/__init__.py foundation/__main__.py foundation/acceptance.py foundation/codec.py

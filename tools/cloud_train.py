@@ -15,7 +15,7 @@ CPU mode has no automatic RAM admission guard; choose small geometry.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import timedelta
 import hashlib
 import json
@@ -104,6 +104,14 @@ class Tokens:
             self.mask = labels
         self.unchanged()
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        # No batch is a view into these mappings. Drop ownership even if the
+        # calling process keeps a reference to the loader or an exception.
+        self.data = self.mask = None
+
     def unchanged(self):
         if self.identity != file_identity(self.path):
             raise ValueError("Dataset changed during run")
@@ -124,7 +132,7 @@ class Tokens:
         return sum(int(view[self.indices(i, min(stride, start+count-i))].sum())
                    for i in range(start, start+count, stride))
 
-    def batch(self, start, count, device):
+    def batch(self, start, count, device, *, compact=False):
         # Wrap by rows; adjacent windows share one target/input boundary only.
         offsets = self.indices(start, count) * self.context
         columns = offsets[:, None] + np.arange(self.context + 1)
@@ -136,7 +144,17 @@ class Tokens:
             # Only strip trailing columns that affect no target in this batch.
             width = int(np.flatnonzero(targets.any(axis=0))[-1]) + 1
             x, y = x[:, :width], y[:, :width]
-        return torch.from_numpy(x.copy()).to(device), torch.from_numpy(y).to(device)
+        def transfer(array):
+            return torch.from_numpy(np.ascontiguousarray(array)).to(device, non_blocking=True)
+        if compact:
+            selected = None
+            if self.mask is not None:
+                # Compute indices on the host: CUDA nonzero would synchronize every microbatch.
+                positions = np.flatnonzero(y != -100)
+                y = y.ravel()[positions]
+                selected = transfer(positions)
+            return transfer(x), transfer(y), selected
+        return transfer(x), transfer(y)
 
 
 def enable_activation_checkpoint(model):
@@ -202,6 +220,8 @@ def select_device(a, rank=0):
 
 
 def validate_args(a):
+    if a.fast and (a.precision != "bf16" or not a.device.startswith("cuda") or torch.version.hip):
+        raise ValueError("--fast requires NVIDIA CUDA and --precision bf16")
     if not (1 <= a.steps <= 10**7 and 1 <= a.micro_batch <= 1024
             and 1 <= a.accum <= 4096 and 1 <= a.threads <= 64
             and 0 <= a.seed < 2**31 and 1 <= a.save_every <= 10**9
@@ -286,7 +306,7 @@ def verify_state(saved, model):
     for k, t in actual.items():
         s = saved[k]
         if (not isinstance(s, torch.Tensor) or s.shape != t.shape or s.dtype != t.dtype
-                or not torch.isfinite(s.to(t.device)).all().item()):
+                or not torch.isfinite(s).all().item()):
             raise ValueError(f"Invalid checkpoint weight: {k}")
 
 
@@ -344,14 +364,15 @@ def evaluate(model, data, device, a):
     count = min(data.rows, a.val_batches*a.micro_batch)
     try:
         for i in range(0, count, a.micro_batch):
-            x, y = data.batch(i, min(a.micro_batch, count-i), device)
+            batch = data.batch(i, min(a.micro_batch, count-i), device, compact=a.fast)
             with amp(device, a.precision):
-                logits, loss = model(x, targets=y)
+                logits, loss = model(*batch)
             del logits
-            tokens = data.targets(i, min(a.micro_batch, count-i))
-            total += loss.item()*tokens
+            tokens = batch[1].numel() if a.fast else data.targets(i, min(a.micro_batch, count-i))
+            total += loss.double()*tokens
             n += tokens
-            del x, y, loss
+            del batch, loss
+        total = total.item()
         if not math.isfinite(total):
             raise ValueError("Nonfinite validation")
         return total/n, n
@@ -441,13 +462,22 @@ def run(a):
             raise ValueError("Do not nest this runner in an existing process group")
         dist.init_process_group(backend=backend, timeout=timedelta(seconds=a.collective_timeout))
     try:
-        _run(a, cfg, count, device, rank, world, dist)
+        with ExitStack() as resources:
+            _run(a, cfg, count, device, rank, world, dist, resources)
     finally:
         if dist is not None and dist.is_initialized():
             dist.destroy_process_group()
 
 
-def _run(a, cfg, count, device, rank, world, dist):
+def _run(a, cfg, count, device, rank, world, dist, resources):
+    if a.fast:
+        try:
+            if __package__:
+                from . import gpu_training
+            else:
+                import gpu_training
+        except ImportError as exc:
+            raise RuntimeError("--fast requires Triton for this PyTorch installation") from exc
     wall_start = time.perf_counter()
     free_start = None
     if device.type == "cuda":
@@ -458,9 +488,9 @@ def _run(a, cfg, count, device, rank, world, dist):
         if lower > free*.9:
             raise ValueError("Full AdamW state/logit estimate exceeds 90% of free VRAM; reduce geometry or use another stack")
         torch.cuda.reset_peak_memory_stats(device)
-    train = Tokens(a.train, a.vocab, a.context, mask=a.train_mask,
-                   shuffle_seed=a.seed if a.shuffle else None)
-    val = Tokens(a.validation, a.vocab, a.context, mask=a.validation_mask)
+    train = resources.enter_context(Tokens(a.train, a.vocab, a.context, mask=a.train_mask,
+                                           shuffle_seed=a.seed if a.shuffle else None))
+    val = resources.enter_context(Tokens(a.validation, a.vocab, a.context, mask=a.validation_mask))
     if os.path.samefile(train.path, val.path) or train.sha == val.sha or train.token_sha == val.token_sha:
         raise ValueError("Train and validation corpus must be distinct files/content")
     if dist is not None and train.rows < world*a.micro_batch*a.accum:
@@ -486,6 +516,9 @@ def _run(a, cfg, count, device, rank, world, dist):
         "accum": a.accum, "threads": a.threads, "lr": a.lr,
         "activation_checkpoint": a.activation_checkpoint,
         "torch": str(torch.__version__), "cuda": torch.version.cuda, "hip": torch.version.hip}
+    if a.fast:
+        identity.update(fast_sha=digest(Path(gpu_training.__file__)),
+                        triton=gpu_training.triton.__version__, cudnn=torch.backends.cudnn.version())
     if dist is not None:
         identity["world_size"] = world
         identity["backend"] = dist.get_backend()
@@ -503,8 +536,8 @@ def _run(a, cfg, count, device, rank, world, dist):
         for side in outputs[1:]:
             if side.is_symlink() or (side.exists() and not a.resume):
                 raise ValueError(f"Existing checkpoint sidecar: {side.name}")
-        model = Nano1M(cfg).to(device)
-        if a.activation_checkpoint:
+        model = (gpu_training.FastDecoder(cfg, a.activation_checkpoint) if a.fast else Nano1M(cfg)).to(device)
+        if a.activation_checkpoint and not a.fast:
             enable_activation_checkpoint(model)
         if model.num_params() != count:
             raise RuntimeError("Parameter count formula differs from native graph")
@@ -512,7 +545,7 @@ def _run(a, cfg, count, device, rank, world, dist):
             from safetensors.torch import load_file
             if Path(a.init_weights).stat().st_size > 4*count+64*MIB:
                 raise ValueError("Initial weights too large")
-            initial = load_file(str(a.init_weights), device=str(device))
+            initial = load_file(str(a.init_weights), device="cpu")
             verify_state(initial, model)
             model.load_state_dict(initial, strict=True)
             del initial
@@ -540,7 +573,7 @@ def _run(a, cfg, count, device, rank, world, dist):
         if rank == 0:
             emit(event="start", parameters=count, start_step=start, target_steps=a.steps,
                  target_tokens_per_step=per_step if train.mask is None else None,
-                 positions_per_step=per_step, device=a.device, precision=a.precision, world_size=world,
+                 positions_per_step=per_step, device=a.device, precision=a.precision, world_size=world, fast=a.fast,
                  backend="rocm" if torch.version.hip and device.type=="cuda" else device.type,
                  train_sha=train.sha, validation_sha=val.sha, train_rows=train.rows, validation_rows=val.rows)
         wrapped.train()
@@ -590,24 +623,23 @@ def _run(a, cfg, count, device, rank, world, dist):
             for micro in range(a.accum):
                 # Each rank receives a different consecutive row slice.
                 offset = ((step*a.accum+micro)*world+rank)*a.micro_batch
-                x, y = train.batch(offset, a.micro_batch, device)
-                labels = train.targets(offset, a.micro_batch)
+                batch = train.batch(offset, a.micro_batch, device, compact=a.fast)
+                labels = batch[1].numel() if a.fast else train.targets(offset, a.micro_batch)
                 local_targets += labels
                 sync_context = wrapped.no_sync() if dist is not None and micro+1<a.accum else nullcontext()
                 with sync_context:
                     with amp(device, a.precision):
-                        logits, loss = wrapped(x, targets=y)
+                        logits, loss = wrapped(*batch)
                     del logits
-                    value = loss.detach().item()
-                    if not math.isfinite(value):
-                        raise RuntimeError("Nonfinite loss; last committed checkpoint preserved")
-                    total += value * labels
+                    total += loss.detach().double() * labels
                     # DDP averages gradients. Weight by supervised tokens, not padded rows.
                     scaler.scale(loss * (labels * world / global_targets)).backward()
-                del x, y, loss
+                del batch, loss
+            total = total.item()
+            if not math.isfinite(total):
+                raise RuntimeError("Nonfinite loss; last committed checkpoint preserved")
             scaler.unscale_(opt)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True,
-                foreach=False)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True, foreach=a.fast)
             old_scale = scaler.get_scale()
             scaler.step(opt)
             scaler.update()
@@ -631,6 +663,7 @@ def _run(a, cfg, count, device, rank, world, dist):
             supervised += global_targets
             if rank == 0:
                 emit(event="step", step=completed, lr=lr, loss=mean_loss, processed_target_tokens=supervised,
+                     live_cuda_bytes=torch.cuda.memory_allocated(device) if device.type == "cuda" else None,
                      processed_positions=completed*per_step, seconds=seconds, target_tokens_s=global_targets/seconds)
             if completed % a.save_every == 0 or completed == a.steps:
                 root_call(dist, rank, save)
@@ -658,7 +691,7 @@ def _run(a, cfg, count, device, rank, world, dist):
                  run_seconds=wall, run_target_tokens_s=(supervised-starting_targets)/wall,
                  world_size=world, cuda_allocator=memory,
                  cuda_allocator_scope="PyTorch allocator from before model allocation through validation; not whole-device peak",
-                 scope="native reference, full AdamW, replicated DDP or single device; split provenance is user's responsibility")
+                  fast=a.fast, scope="Native training, full AdamW, replicated DDP or single device; split provenance is user's responsibility")
 
 
 def parser():
@@ -672,6 +705,7 @@ def parser():
     p.add_argument("--activation-checkpoint", action="store_true", help="non-reentrant recomputation of each native decoder block")
     p.add_argument("--shuffle", action="store_true", help="stateless permutation within each epoch")
     p.add_argument("--fused-adamw", action="store_true", help="opt in to PyTorch fused AdamW on accelerator")
+    p.add_argument("--fast", action="store_true", help="CUDA BF16: Triton loss and RoPE, fused GQA and compact SFT")
     p.add_argument("--schedule-steps", type=int, default=0, help="fixed warmup/cosine horizon, 0 for constant LR")
     p.add_argument("--warmup", type=int, default=0)
     p.add_argument("--eval-every", type=int, default=0, help="also save best weights (0: final evaluation only)")
