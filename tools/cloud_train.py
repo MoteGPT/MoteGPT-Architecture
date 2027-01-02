@@ -215,8 +215,16 @@ def select_device(a, rank=0):
         if a.precision != "fp32":
             raise ValueError("CPU reference path supports FP32 only")
         return torch.device("cpu")
+    if a.device == "xpu" or (a.device.startswith("xpu:") and a.device[4:].isdigit()):
+        if a.precision != "fp32":
+            raise ValueError("Intel XPU beta requires FP32")
+        index = rank if a.device == "xpu" else int(a.device[4:])
+        if not torch.xpu.is_available() or index >= torch.xpu.device_count():
+            raise ValueError("Intel XPU unavailable; check the Intel driver, XPU wheel and device index")
+        torch.xpu.set_device(index)
+        return torch.device("xpu", index)
     if a.device != "cuda" and not (a.device.startswith("cuda:") and a.device[5:].isdigit()):
-        raise ValueError("Explicit --device cpu, cuda, or cuda:N required")
+        raise ValueError("Explicit --device cpu, cuda[:N] or xpu[:N] required")
     if not torch.cuda.is_available():
         raise ValueError("Requested CUDA/ROCm is unavailable; no CPU fallback")
     index = rank if a.device == "cuda" else int(a.device[5:])
@@ -258,8 +266,8 @@ def amp(device, precision):
 
 
 def synchronize(device):
-    if device.type == "cuda":
-        torch.cuda.synchronize(device)
+    if device.type in ("cuda", "xpu"):
+        getattr(torch, device.type).synchronize(device)
 
 
 def emit(**fields):
@@ -456,7 +464,7 @@ def run(a):
     cfg, count = geometry(a)
     device = select_device(a, rank)
     if a.fused_adamw and device.type != "cuda":
-        raise ValueError("This runner only enables fused AdamW on accelerator devices")
+        raise ValueError("Fused AdamW requires CUDA or ROCm")
     torch.set_num_threads(a.threads)
     torch.manual_seed(a.seed)
     dist = None
@@ -489,14 +497,15 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
             raise RuntimeError("--fast requires Triton for this PyTorch installation") from exc
     wall_start = time.perf_counter()
     free_start = None
-    if device.type == "cuda":
+    if device.type in ("cuda", "xpu"):
+        accelerator = getattr(torch, device.type)
         # Conservative persistent-state/logits estimate, NOT a peak-memory prediction.
         lower = 16*count + 4*a.micro_batch*a.context*a.vocab
-        free, capacity = torch.cuda.mem_get_info(device)
+        free, capacity = accelerator.mem_get_info(device)
         free_start = {"free_start_bytes":free, "capacity_bytes":capacity}
         if lower > free*.9:
             raise ValueError("Full AdamW state/logit estimate exceeds 90% of free VRAM; reduce geometry or use another stack")
-        torch.cuda.reset_peak_memory_stats(device)
+        accelerator.reset_peak_memory_stats(device)
     train = resources.enter_context(Tokens(a.train, a.vocab, a.context, mask=a.train_mask,
                                            shuffle_seed=a.seed if a.shuffle else None))
     val = resources.enter_context(Tokens(a.validation, a.vocab, a.context, mask=a.validation_mask))
@@ -539,8 +548,8 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
                                     a.resume, a.save_every, a.keep_previous, a.val_batches, a.collective_timeout), world)
         if any(s != signatures[0] for s in signatures):
             raise ValueError("DDP ranks disagree on run identity/settings/output")
-    elif device.type == "cuda":
-        identity["gpu"] = torch.cuda.get_device_name(device)
+    elif device.type in ("cuda", "xpu"):
+        identity["gpu"] = accelerator.get_device_name(device)
     with shared_lock(checkpoint, dist, rank):
         if checkpoint.exists() != a.resume:
             raise ValueError("Use --resume only with an existing trusted checkpoint; never overwrite a fresh run")
@@ -688,12 +697,12 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
         if last_validated != completed:
             loss, labels, best_score = root_call(dist, rank, validate)
         memory = None
-        if device.type=="cuda":
+        if device.type in ("cuda", "xpu"):
             synchronize(device)
             memory = peer_objects(dist, {"rank":rank, "device":str(device), **free_start,
-                "free_end_bytes":torch.cuda.mem_get_info(device)[0],
-                "peak_allocated_bytes":torch.cuda.max_memory_allocated(device),
-                "peak_reserved_bytes":torch.cuda.max_memory_reserved(device)}, world)
+                "free_end_bytes":accelerator.mem_get_info(device)[0],
+                "peak_allocated_bytes":accelerator.max_memory_allocated(device),
+                "peak_reserved_bytes":accelerator.max_memory_reserved(device)}, world)
         if rank == 0:
             wall = time.perf_counter()-wall_start
             emit(event="result", status="complete" if completed==a.steps else "stopped",
@@ -702,7 +711,8 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
                  validation_loss=loss, validation_target_tokens=labels, training_seconds=times,
                  target_tokens_s=(supervised-starting_targets)/times if times else 0.,
                  run_seconds=wall, run_target_tokens_s=(supervised-starting_targets)/wall,
-                 world_size=world, cuda_allocator=memory,
+                 world_size=world, cuda_allocator=memory if device.type=="cuda" else None,
+                 xpu_allocator=memory if device.type=="xpu" else None,
                  cuda_allocator_scope="PyTorch allocator from before model allocation through validation; not whole-device peak",
                   fast=a.fast, scope="Native training, full AdamW, replicated DDP or single device; split provenance is user's responsibility")
 

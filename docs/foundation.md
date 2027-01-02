@@ -2,7 +2,7 @@
 
 [Русский](foundation-ru.md) · [Profiles](../foundation/profiles.json) · [Example input](../examples/foundation-mini.jsonl)
 
-Run commands from the project root using Python 3.11 x64. For CPU, install PyTorch 2.11.0 from the CPU wheel index and run `python -m pip install -r foundation/requirements.txt`. For NVIDIA, use a separate environment with the [PyTorch build](https://pytorch.org/get-started/previous-versions/) for your driver, then install the same requirements. Check `python -c "import torch; print(torch.cuda.is_available())"` before choosing CUDA. Device selection is explicit; CUDA failures stop the run.
+Run commands from the project root using Python 3.11 x64. Install [PyTorch 2.11.0](https://pytorch.org/get-started/previous-versions/) for your hardware, then `python -m pip install -r foundation/requirements.txt`. Run `python -m foundation doctor` to check [device support](hardware.md). The default FP32 path selects a working device at startup. Explicit device selections never fall back to CPU.
 
 For faster NVIDIA training, see [Triton setup, performance and memory measurements](gpu.md). The optional `--fast` flag applies to `train`. For a CPU-only environment, install `python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu` before the requirements.
 

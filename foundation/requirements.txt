@@ -1,4 +1,4 @@
-# Install the PyTorch build for your CPU/CUDA/ROCm machine first.
+# Install the PyTorch build for your CPU/CUDA/ROCm/XPU machine first.
 torch==2.11.0
 numpy==2.3.5
 tokenizers==0.23.3

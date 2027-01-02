@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 
 from .files import PROFILES, write
+from .hardware import ISSUE, auto_device, inspect_devices
 
 
 def parser():
@@ -20,8 +21,10 @@ def parser():
             cmd.add_argument("--"+option,type=Path,required=True)
         return cmd
 
-    cmd = command("demo","out","Offline training and export demonstration on CPU or CUDA")
-    cmd.add_argument("--device",default="cuda:0")
+    command("doctor","","Check local FP32 training on each device; no upload")
+    command("feedback","","Show the public issue form and private contact")
+    cmd = command("demo","out","Offline training and export demonstration")
+    cmd.add_argument("--device",default="auto")
     cmd.add_argument("--steps", type=int, default=240)
     cmd = command("plan","","Estimate a fixed-batch configuration, without renting hardware")
     cmd.add_argument("--profile",choices=PROFILES,required=True)
@@ -52,7 +55,7 @@ def parser():
     cmd = command("profile","data out","Local fixed-budget Pilot GPU speed comparison")
     cmd.add_argument("--updates",type=int,default=12)
     cmd = command("train","data out","Start a new training run in a fresh directory")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto",help="auto (FP32), cpu, cuda:N (CUDA/ROCm), xpu:N (Intel)")
     cmd.add_argument("--precision",choices=("fp32","fp16","bf16"),default="fp32")
     cmd.add_argument("--steps",type=int,required=True)
     cmd.add_argument("--lr",type=float,default=.001)
@@ -71,32 +74,32 @@ def parser():
     cmd = command("recover","data run out","Copy the previous full checkpoint into a new run")
     cmd.add_argument("--init",type=Path)
     cmd = command("export","checkpoint data out","Write a new inference-only safetensors bundle")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd = command("verify","bundle checkpoint data","Compare exported tensors and cached logits with source")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd = command("chat","bundle","Local greedy chat, /reset for a fresh history, /exit to leave")
     cmd.add_argument("--prompt",help="Answer once, writing JSON to stdout")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd.add_argument("--limit",type=int,default=48)
     cache = cmd.add_mutually_exclusive_group()
     cache.add_argument("--no-cache",action="store_true")
     cache.add_argument("--cuda-graph",action="store_true")
-    command("choose","","Select a local experimental CUDA bundle and open a chat")
+    command("choose","","Select a local experimental bundle and open a chat")
     cmd = command("serve","bundle","Loopback chat completions and SSE for local API clients")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd.add_argument("--port",type=int,default=8091)
     cmd.add_argument("--cuda-graph",action="store_true")
     cmd = command("evaluate","bundle suite requests out","Run a local MoteEval suite via a temporary loopback server")
     cmd.add_argument("--cuda-graph",action="store_true")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd.add_argument("--limit",type=int,default=128,help="Max response tokens per item")
     command("compare","suite base tuned out","Pair complete MoteEval results by task ID")
     cmd = command("diagnose","bundle data masked out","Language/assistant losses and short dialogue probes")
     cmd.add_argument("--cuda-graph",action="store_true")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd.add_argument("--limit",type=int,default=64)
     cmd = command("benchmark","bundle data out","Measure cached and uncached fixed-token replay")
-    cmd.add_argument("--device",default="cuda:0")
+    cmd.add_argument("--device",default="auto")
     cmd.add_argument("--repeats",type=int,default=7)
     cmd.add_argument("--length",type=int,default=16)
     cmd = command("check-graph","bundle out","CUDA-only cache isolation, parity and paired latency")
@@ -124,8 +127,8 @@ def choose():
     if (demo_bundle/"manifest.json").is_file():
         found.append((demo_bundle, "Tiny · runs/demo"))
     if not found:
-        raise FileNotFoundError("Нет локальных пакетов. Выполните Foundation.cmd demo --out runs/demo --device cuda:0")
-    print("MoteGPT Foundation · локальные эксперименты · CUDA Graph")
+        raise FileNotFoundError("Нет локальных пакетов. Выполните Foundation.cmd demo --out runs/demo")
+    print("MoteGPT Foundation · локальные эксперименты")
     print("Модели могут ошибаться и повторяться. История остаётся в памяти до выхода.")
     for i,(_,label) in enumerate(found,1):
         print(f"  {i}. {label}")
@@ -138,7 +141,7 @@ def choose():
     if not selection.isdecimal() or not 1<=int(selection)<=len(found):
         raise ValueError("Такой модели в списке нет")
     path,_ = found[int(selection)-1]
-    return chat(argparse.Namespace(bundle=path,device="cuda:0",cuda_graph=True,
+    return chat(argparse.Namespace(bundle=path,device=auto_device(),cuda_graph=False,
                                    no_cache=False,limit=64,prompt=None))
 
 
@@ -149,7 +152,7 @@ def chat(a):
         return asdict(engine.generate([{"role":"user","content":a.prompt}],a.limit,cache=not a.no_cache))
     m = engine.manifest
     print(f"MoteGPT Native · {m['profile']} · шаг {m['step']} · контекст {engine.context}")
-    print("Экспериментальная модель. /reset — новый диалог, /exit — выход.")
+    print("Экспериментальная модель. /reset — новый диалог, /report — сообщить о проблеме, /exit — выход.")
     history = []
     while True:
         try:
@@ -160,6 +163,9 @@ def chat(a):
             continue
         if text == "/exit":
             return
+        if text == "/report":
+            print(feedback())
+            continue
         if text == "/reset":
             history.clear()
             print("История очищена.")
@@ -179,7 +185,33 @@ def chat(a):
             print(exc)
 
 
+def feedback():
+    return (f"Public issue / Публичное обращение: {ISSUE}\n"
+            "Private / Лично: MoteGPT.ai@gmail.com\n"
+            "Run / Выполните: python -m foundation doctor\n"
+            "Review before posting. Remove secrets and personal data. "
+            "Проверьте текст, удалите секреты и личные данные.")
+
+
 def main(a):
+    if a.action == "doctor":
+        return inspect_devices()
+    if a.action == "feedback":
+        print(feedback())
+        return None
+    if getattr(a, "device", None) == "auto":
+        if a.action in ("pairs", "accept", "check-graph") or getattr(a, "ddp", False):
+            raise ValueError("Select an explicit device for DDP and GPU-only checks")
+        if (getattr(a, "precision", "fp32") != "fp32" or getattr(a, "fused", False)
+                or getattr(a, "fast", False) or getattr(a, "cuda_graph", False)
+                or getattr(a, "vram_fraction", None) is not None):
+            a.device = "cuda:0"
+        else:
+            a.device = auto_device()
+    if getattr(a, "cuda_graph", False) or a.action == "check-graph":
+        import torch
+        if not a.device.startswith("cuda") or torch.version.hip:
+            raise ValueError("--cuda-graph requires NVIDIA CUDA")
     args = vars(a).copy()
     action = args.pop("action")
     if action == "demo":
@@ -253,5 +285,5 @@ if __name__ == "__main__":
         result = main(parser().parse_args())
         if result is not None:
             print(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False))
-    except (OSError,ValueError,RuntimeError,KeyError,FloatingPointError,ImportError) as error:
-        sys.exit(f"Foundation: {error}")
+    except (OSError,ValueError,RuntimeError,KeyError,FloatingPointError,ImportError,AssertionError) as error:
+        sys.exit(f"Foundation: {error}\nDiagnostics: python -m foundation doctor\nReport: {ISSUE}")

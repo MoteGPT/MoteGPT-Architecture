@@ -90,9 +90,9 @@ def benchmark(bundle, data, out, device="cuda:0", repeats=7, length=16):
     load_start = time.perf_counter()
     engine = Engine(bundle,device)
     net = engine.model
-    gpu = engine.device.type == "cuda"
+    gpu = getattr(torch, engine.device.type) if engine.device.type in ("cuda", "xpu") else None
     if gpu:
-        torch.cuda.synchronize(engine.device)
+        gpu.synchronize(engine.device)
     load_seconds = time.perf_counter()-load_start
     if info["files"][VOCAB] != engine.manifest["files"][VOCAB] or info["task"] != "pretrain":
         raise ValueError("Need matching dense validation data")
@@ -122,15 +122,15 @@ def benchmark(bundle, data, out, device="cuda:0", repeats=7, length=16):
         mismatches = sum(x!=y for x,y in zip(initial[0][2],initial[1][2]))
         for cached in (True,False):
             if gpu:
-                torch.cuda.reset_peak_memory_stats(engine.device)
+                gpu.reset_peak_memory_stats(engine.device)
             trials = [run(size,cached) for _ in range(repeats)]
             times = [r[0] for r in trials]
             rates = [r[1] for r in trials]
             rows.append(dict(input_tokens=size, cache=cached, ttft_ms_p50=statistics.median(times),
                              ttft_ms_p95=float(np.percentile(times,95)), decode_tps_p50=statistics.median(rates),
-                             peak_allocated_mib=torch.cuda.max_memory_allocated(engine.device)/2**20 if gpu else None,
+                             peak_allocated_mib=gpu.max_memory_allocated(engine.device)/2**20 if gpu else None,
                              cache_argmax_mismatches=mismatches))
-    result = dict(device=torch.cuda.get_device_name(engine.device) if gpu else "cpu",precision="fp32",
+    result = dict(device=gpu.get_device_name(engine.device) if gpu else "cpu",precision="fp32",
                   scope="Fixed validation replay, forward + argmax + host readback. Excludes HTTP and tokenization.",
                   bundle=sha(bundle/"manifest.json"),weights_load_seconds=load_seconds,
                   repeats=repeats,decode_positions=length,validation=info["files"]["validation.npy"],rows=rows)

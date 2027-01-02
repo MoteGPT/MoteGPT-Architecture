@@ -1,0 +1,47 @@
+name: "Report a problem / Сообщить о проблеме"
+description: "Installation, hardware, crashes, wrong answers or other feedback / Ошибки, оборудование и жалобы"
+title: "[Feedback] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Russian is welcome. This issue is public. For private concerns email MoteGPT.ai@gmail.com.
+        Пишите на русском или английском. Обращение увидят все. Для личных обращений: MoteGPT.ai@gmail.com.
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Where did it happen? / Где возникла проблема?"
+      options:
+        - "Installation or startup / Установка или запуск"
+        - "Hardware or performance / Оборудование или скорость"
+        - "Training or resume / Обучение или восстановление"
+        - "Chat, API or model answer / Чат, API или ответ модели"
+        - "Documentation / Документация"
+        - "Other complaint or suggestion / Другая жалоба или предложение"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What went wrong? / Что пошло не так?"
+      description: "What did you expect and what happened instead? / Чего вы ожидали и что произошло?"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce / Как повторить"
+      description: "Include the version and a minimal example if possible. / По возможности укажите версию и короткий пример."
+  - type: textarea
+    id: hardware
+    attributes:
+      label: "Optional diagnostics / Диагностика по желанию"
+      description: "OS, CPU/GPU, driver, reviewed JSON from python -m foundation doctor. / ОС, CPU/GPU, драйвер и проверенный JSON из команды doctor."
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: "Privacy / Конфиденциальность"
+      options:
+        - label: "I removed keys, private chats, personal data and local paths. / Я убрал ключи, личные диалоги, персональные данные и локальные пути."
+          required: true

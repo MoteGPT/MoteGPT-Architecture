@@ -9,7 +9,8 @@
   <a href="docs/gpu.md">GPU benchmarks</a>　·　
   <a href="docs/foundation.md">Training guide</a>　·　
   <a href="docs/shared-depth.md">Research</a>　·　
-  <a href="#license">License</a>
+  <a href="#license">License</a>　·　
+  <a href="https://github.com/MoteGPT/MoteGPT-Architecture/issues/new?template=problem.yml">Report a problem</a>
 </p>
 
 **Train, fine-tune and serve a Russian–English Transformer.** MoteGPT includes the [Native decoder](modules/MoteGPT-Native/model.py), a byte-level tokenizer, [training loop](tools/cloud_train.py) and local chat API. Start with the [tiny conversations](examples/foundation-mini.jsonl) or prepare your own corpus.
@@ -55,18 +56,23 @@ Activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `s
 
 | Hardware | Device | Training |
 | :--- | :--- | :--- |
-| NVIDIA · CUDA | `cuda:0` | FP32, FP16, BF16 or [Triton acceleration](docs/gpu.md) |
-| AMD · ROCm | `cuda:0` | Standard PyTorch path; [probe support](docs/cloud-compute.md) on your device |
-| CPU | `cpu` | FP32 reference and local testing |
+| Automatic | `auto` | Test CUDA/ROCm, Intel XPU, then CPU for an FP32 update |
+| NVIDIA · CUDA | `cuda:0` | FP32; optional FP16, BF16 or [Triton acceleration](docs/gpu.md) on compatible cards |
+| Intel and AMD Ryzen CPUs | `cpu` | FP32 training and inference |
+| AMD GPU · ROCm (beta) | `cuda:0` | Start with FP32 and a compatible ROCm wheel |
+| Intel GPU · XPU (beta) | `xpu:0` | Single-device FP32 with the XPU wheel |
 
-Set `CUBLAS_WORKSPACE_CONFIG=:4096:8` for the [CUDA reproducibility demo](docs/foundation.md#cuda-demo). Replace `cuda:0` in both commands to run on another device.
+Set `CUBLAS_WORKSPACE_CONFIG=:4096:8` for the [CUDA reproducibility demo](docs/foundation.md#cuda-demo). Hardware support depends on drivers and the installed PyTorch build. See [setup and limitations](docs/hardware.md).
 
 ```shell
-python -m foundation demo --device cuda:0 --out runs/demo
-python -m foundation chat --device cuda:0 --bundle runs/demo/bundle
+python -m foundation doctor
+python -m foundation demo --device auto --out runs/demo
+python -m foundation chat --device auto --bundle runs/demo/bundle
 ```
 
 Try **`Hello!`** or **`Кто ты?`**. Use `/reset` between questions to clear the 128-token context and `/exit` to quit. Pick a fresh output directory for each demo.
+
+**Something went wrong?** Use `/report` in chat, [open a public issue](https://github.com/MoteGPT/MoteGPT-Architecture/issues/new?template=problem.yml) or [email privately](mailto:MoteGPT.ai@gmail.com). Review diagnostics before sharing. Nothing is sent automatically.
 
 <details>
 <summary><b>What happens during the demo?</b></summary>

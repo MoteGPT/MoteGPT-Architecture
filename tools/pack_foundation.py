@@ -23,6 +23,7 @@ tests/test_acceleration.py tests/test_depth.py
 modules/MoteGPT-Native/model.py modules/MoteGPT-Native/native_inference.py
 modules/MoteGPT-Native/v2/incremental.py modules/MoteEval/score.py modules/MoteEval/local_run.py
 foundation/__init__.py foundation/__main__.py foundation/acceptance.py foundation/codec.py
+foundation/hardware.py tests/test_hardware.py docs/hardware.md
 foundation/corpus.py foundation/cuda_decode.py foundation/demo.py foundation/diagnostic.py
 foundation/dialogue.py foundation/evaluate.py foundation/files.py foundation/gpu_checks.py
 foundation/grounding.py foundation/import_local.py foundation/pair_eval.py foundation/planning.py

@@ -9,7 +9,8 @@
   <a href="docs/gpu.md">Замеры GPU</a>　·　
   <a href="docs/foundation-ru.md">Обучение</a>　·　
   <a href="docs/shared-depth.md">Исследование</a>　·　
-  <a href="#лицензия">Лицензия</a>
+  <a href="#лицензия">Лицензия</a>　·　
+  <a href="https://github.com/MoteGPT/MoteGPT-Architecture/issues/new?template=problem.yml">Сообщить о проблеме</a>
 </p>
 
 **Обучите русско-английский трансформер с нуля, дообучите его на диалогах и подключите к приложению.** В MoteGPT есть [декодер Native](modules/MoteGPT-Native/model.py), байтовый токенизатор, [тренер](tools/cloud_train.py) и локальный API. Начните с [учебных диалогов](examples/foundation-mini.jsonl) или подготовьте свой корпус.
@@ -55,16 +56,21 @@ python -m venv .venv
 
 | Оборудование | Устройство | Обучение |
 | :--- | :--- | :--- |
-| NVIDIA · CUDA | `cuda:0` | FP32, FP16, BF16 или [ускорение Triton](docs/gpu.md) |
-| AMD · ROCm | `cuda:0` | Обычный режим PyTorch, [проверьте поддержку](docs/cloud-compute.md) на своей карте |
-| CPU | `cpu` | Эталонный режим FP32 и локальные тесты |
+| Автовыбор | `auto` | Проверяет шаг FP32 на CUDA/ROCm, Intel XPU, затем CPU |
+| NVIDIA · CUDA | `cuda:0` | FP32; на совместимых картах FP16, BF16 или [ускорение Triton](docs/gpu.md) |
+| Процессоры Intel и AMD Ryzen | `cpu` | Обучение и генерация в FP32 |
+| AMD GPU · ROCm (бета) | `cuda:0` | Начните с FP32 и совместимой сборки ROCm |
+| Intel GPU · XPU (бета) | `xpu:0` | FP32 на одной карте со сборкой XPU |
 
-Для [демо на CUDA](docs/foundation-ru.md#сквозной-пример) задайте `CUBLAS_WORKSPACE_CONFIG=:4096:8`. Для запуска на другом устройстве замените `cuda:0` в обеих командах.
+Для [демо на CUDA](docs/foundation-ru.md#сквозной-пример) задайте `CUBLAS_WORKSPACE_CONFIG=:4096:8`. Поддержка оборудования зависит от драйвера и сборки PyTorch. Подробнее о [настройке и ограничениях](docs/hardware.md).
 
 ```shell
-python -m foundation demo --device cuda:0 --out runs/demo
-python -m foundation chat --device cuda:0 --bundle runs/demo/bundle
+python -m foundation doctor
+python -m foundation demo --device auto --out runs/demo
+python -m foundation chat --device auto --bundle runs/demo/bundle
 ```
+
+**Что-то пошло не так?** Введите `/report` в чате, [отправьте публичную жалобу](https://github.com/MoteGPT/MoteGPT-Architecture/issues/new?template=problem.yml) или [напишите лично](mailto:MoteGPT.ai@gmail.com). Проверьте диагностику перед публикацией. Автоматической отправки нет.
 
 Попробуйте **`Кто ты?`** или **`Hello!`**. Команда `/reset` очищает контекст на 128 токенов, `/exit` закрывает чат. Для повторного запуска демо выберите новый каталог.
 

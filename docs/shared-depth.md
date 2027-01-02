@@ -8,13 +8,13 @@
 
 ## Review in two minutes
 
-From the repository root, recompute the tables and check the recorded source hashes using only Python:
+From the repository root, recompute the historical tables using only Python:
 
 ```shell
-python tools/review_depth.py --check-source
+python tools/review_depth.py
 ```
 
-The reports identify the source files used for each run. After code changes, omit `--check-source` to summarize historical results. Hashes establish file identity, not independent verification of a GPU run.
+To check the recorded source hashes, run `python tools/review_depth.py --check-source` on revision `c913e0e`, which includes the original trainer and the reports. Later trainers add Intel XPU support and have a different hash. Hashes establish file identity, not independent verification of a GPU run.
 
 With the [Foundation dependencies](foundation.md), run the tied-gradient, restart, export and cache tests. Only the graph test needs a GPU.
 
