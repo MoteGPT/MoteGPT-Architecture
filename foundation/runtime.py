@@ -26,8 +26,11 @@ def geometry(name):
     return trainer.geometry(argparse.Namespace(**PROFILES[name]))
 
 
-def source_hashes():
-    return {f: sha(trainer.NATIVE/f) for f in ("model.py", "native_inference.py")}
+def source_hashes(cfg):
+    hashes = {f: sha(trainer.NATIVE/f) for f in ("model.py", "native_inference.py")}
+    if getattr(cfg, "passes", 1) > 1:
+        hashes["depth.py"] = sha(Path(trainer.depth.__file__))
+    return hashes
 
 
 def checkpoint_model(checkpoint, data, manifest, device="cpu"):
@@ -45,11 +48,13 @@ def checkpoint_model(checkpoint, data, manifest, device="cpu"):
                 "validation_sha": manifest["files"]["validation.npy"],
                 "train_mask_sha": manifest["files"].get("train.mask.npy"),
                 "validation_mask_sha": manifest["files"].get("validation.mask.npy")}
-    if any(identity[k] != v for k, v in required.items()):
+    if getattr(cfg, "passes", 1) > 1:
+        required["depth_sha"] = source_hashes(cfg)["depth.py"]
+    if any(identity.get(k) != v for k, v in required.items()):
         raise ValueError("Model, dataset or tokenizer mismatch")
     if type(payload["step"]) is not int or payload["step"] < 1:
         raise ValueError("Invalid training step")
-    model = trainer.Nano1M(cfg).eval().to(device)
+    model = trainer.depth.install(trainer.Nano1M(cfg)).eval().to(device)
     state = payload["model"]
     trainer.verify_state(state, model)
     model.load_state_dict(state, strict=True)
@@ -71,7 +76,7 @@ def export(checkpoint: Path, data: Path, destination: Path, device="cpu"):
             raise ValueError("Checkpoint changed during export")
         seal(stage, dict(schema=BUNDLE, profile=m["profile"], config=identity["model"],
                          parameters=identity["params"], template=TEMPLATE, active_ids=m["active_ids"],
-                         source=source_hashes(), step=step, task=m["task"], checkpoint_sha256=before,
+                          source=source_hashes(model.cfg), step=step, task=m["task"], checkpoint_sha256=before,
                          data_sha256=identity["dataset_sha"], initial_sha256=identity["initial_sha"],
                          provenance=m["provenance"]))
         validate_bundle(stage)
@@ -83,7 +88,7 @@ def validate_bundle(path: Path):
     from safetensors import safe_open
     m = checked(path, BUNDLE, {VOCAB, WEIGHTS})
     cfg, count = geometry(m["profile"])
-    if (m["config"] != cfg.to_dict() or m["parameters"] != count or m["source"] != source_hashes()
+    if (m["config"] != cfg.to_dict() or m["parameters"] != count or m["source"] != source_hashes(cfg)
             or m["template"] != TEMPLATE or (path/WEIGHTS).stat().st_size > 4*count + 64*trainer.MIB):
         raise ValueError("Runtime version, model or template mismatch")
     with safe_open(str(path/WEIGHTS), framework="pt", device="cpu") as f:
@@ -134,7 +139,7 @@ class Engine:
         self.manifest, self.codec = validate_bundle(path)
         self.device = torch.device(device)
         cfg, _ = geometry(self.manifest["profile"])
-        self.model = Nano1M(cfg).eval().to(self.device)
+        self.model = trainer.depth.install(Nano1M(cfg)).eval().to(self.device)
         state = load_file(str(path/WEIGHTS), device="cpu")
         trainer.verify_state(state, self.model)
         self.model.load_state_dict(state, strict=True)

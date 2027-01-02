@@ -53,6 +53,12 @@ class DistributedCPU(unittest.TestCase):
         return [json.loads(line) for line in results[0].splitlines() if line.startswith("{")]
 
     def test_ddp_exact_resume_and_single_rank_comparison(self):
+        self.compare_resume(1)
+
+    def test_repeated_stack_ddp_resume(self):
+        self.compare_resume(2)
+
+    def compare_resume(self, passes):
         if not torch.distributed.is_available() or not torch.distributed.is_gloo_available():
             self.skipTest("PyTorch Gloo unavailable")
         with tempfile.TemporaryDirectory() as td:
@@ -61,7 +67,7 @@ class DistributedCPU(unittest.TestCase):
             for name,n in (("train",113),("val",57)):
                 np.save(p/(name+".npy"),rng.integers(0,32,n,dtype=np.int32))
             base=["--train",str(p/"train.npy"),"--validation",str(p/"val.npy"),
-                "--device","cpu","--precision","fp32","--width","16","--layers","1",
+                "--device","cpu","--precision","fp32","--width","16","--layers","1","--passes",str(passes),
                 "--heads","2","--kv-heads","1","--ff","32","--vocab","32","--context","8",
                 "--accum","2","--save-every","1","--val-batches","2","--activation-checkpoint"]
             def args(name,steps,batch=1,distributed=True):

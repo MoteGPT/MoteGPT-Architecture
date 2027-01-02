@@ -35,7 +35,7 @@ class CudaDecode:
             self.pos = torch.zeros((1,), device=self.device, dtype=torch.long)
             self.indices = torch.arange(cfg.max_seq_len, device=self.device)
             self.kv = net.embed.weight.new_zeros(
-                (cfg.n_layer, 2, 1, cfg.n_kv_head, cfg.max_seq_len, cfg.head_dim))
+                (len(net.blocks), 2, 1, cfg.n_kv_head, cfg.max_seq_len, cfg.head_dim))
             self.graph = torch.cuda.CUDAGraph()
             stream = torch.cuda.Stream(device=self.device)
             stream.wait_stream(torch.cuda.current_stream())

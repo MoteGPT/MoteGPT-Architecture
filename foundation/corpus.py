@@ -166,7 +166,7 @@ def prepare(path: Path, destination: Path, profile: str, *, sft_from: Path | Non
         codec = Codec.load(sft_from / "tokenizer.json")
     else:
         codec = Codec.train((t for row in rows["train"] for t in texts(row)), shape["vocab"])
-    if profile != "tiny" and len(codec.raw) != shape["vocab"]:
+    if profile not in ("tiny", "tiny-loop") and len(codec.raw) != shape["vocab"]:
         raise ValueError(f"Only {len(codec.raw)} active IDs. Add diverse training data before scaling.")
     metadata = dict(schema=DATA, profile=profile, shape=shape, source_sha256=source_sha,
                     task="sft" if sft_from else "pretrain", template=TEMPLATE,

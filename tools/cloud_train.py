@@ -39,6 +39,11 @@ NATIVE = Path(__file__).resolve().parents[1] / "modules" / "MoteGPT-Native"
 sys.path.insert(0, str(NATIVE))
 from model import ModelConfig, Nano1M
 
+if __package__:
+    from . import depth
+else:
+    import depth
+
 MIB = 1024**2
 SCAN = 1 << 20
 
@@ -176,7 +181,7 @@ def enable_activation_checkpoint(model):
                                   preserve_rng_state=True)
             return original(owner, x, x0, cos, sin, cache=cache)
         return forward
-    for block in model.blocks:
+    for block in model.blocks.children():
         if 'forward' in vars(block):
             raise ValueError("Native block forward already overridden")
         block.forward = make_forward(block)
@@ -184,15 +189,19 @@ def enable_activation_checkpoint(model):
 
 
 def geometry(a):
+    passes = getattr(a, "passes", 1)
+    if type(passes) is not int or not 1 <= passes <= 8 or a.layers * passes > 128:
+        raise ValueError("Expected 1..8 passes and at most 128 executed blocks")
     if not (16 <= a.width <= 8192 and 1 <= a.layers <= 128 and
             1 <= a.kv_heads <= a.heads <= 128 and a.heads % a.kv_heads == 0
             and a.width % a.heads == 0 and a.width // a.heads % 2 == 0
             and 16 <= a.vocab <= 262144 and 16 <= a.ff <= 32768
             and 2 <= a.context <= 16384):
         raise ValueError("Invalid native geometry (even head dimension required)")
-    cfg = ModelConfig(vocab_size=a.vocab, d_model=a.width, n_layer=a.layers,
+    config = ModelConfig if passes == 1 else depth.LoopConfig
+    cfg = config(vocab_size=a.vocab, d_model=a.width, n_layer=a.layers,
         n_head=a.heads, n_kv_head=a.kv_heads, head_dim=a.width//a.heads,
-        d_ff=a.ff, max_seq_len=a.context)
+        d_ff=a.ff, max_seq_len=a.context, **({"passes": passes} if passes > 1 else {}))
     # Embedding + Q/O + K/V + ReLU-square MLP + two residual scalars/block.
     count = a.vocab*a.width + a.layers*(2*a.width*a.width +
         2*a.width*a.kv_heads*cfg.head_dim + 2*a.width*a.ff + 2)
@@ -516,6 +525,8 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
         "accum": a.accum, "threads": a.threads, "lr": a.lr,
         "activation_checkpoint": a.activation_checkpoint,
         "torch": str(torch.__version__), "cuda": torch.version.cuda, "hip": torch.version.hip}
+    if a.passes > 1:
+        identity["depth_sha"] = digest(Path(depth.__file__))
     if a.fast:
         identity.update(fast_sha=digest(Path(gpu_training.__file__)),
                         triton=gpu_training.triton.__version__, cudnn=torch.backends.cudnn.version())
@@ -536,7 +547,8 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
         for side in outputs[1:]:
             if side.is_symlink() or (side.exists() and not a.resume):
                 raise ValueError(f"Existing checkpoint sidecar: {side.name}")
-        model = (gpu_training.FastDecoder(cfg, a.activation_checkpoint) if a.fast else Nano1M(cfg)).to(device)
+        model = gpu_training.FastDecoder(cfg, a.activation_checkpoint) if a.fast else Nano1M(cfg)
+        model = depth.install(model).to(device)
         if a.activation_checkpoint and not a.fast:
             enable_activation_checkpoint(model)
         if model.num_params() != count:
@@ -572,6 +584,7 @@ def _run(a, cfg, count, device, rank, world, dist, resources):
         best_score = root_call(dist, rank, previous_score)
         if rank == 0:
             emit(event="start", parameters=count, start_step=start, target_steps=a.steps,
+                 unique_blocks=cfg.n_layer, executed_blocks=len(model.blocks),
                  target_tokens_per_step=per_step if train.mask is None else None,
                  positions_per_step=per_step, device=a.device, precision=a.precision, world_size=world, fast=a.fast,
                  backend="rocm" if torch.version.hip and device.type=="cuda" else device.type,
@@ -706,6 +719,7 @@ def parser():
     p.add_argument("--shuffle", action="store_true", help="stateless permutation within each epoch")
     p.add_argument("--fused-adamw", action="store_true", help="opt in to PyTorch fused AdamW on accelerator")
     p.add_argument("--fast", action="store_true", help="CUDA BF16: Triton loss and RoPE, fused GQA and compact SFT")
+    p.add_argument("--passes", type=int, default=1, help="execute the same ordered stack 1..8 times with shared weights")
     p.add_argument("--schedule-steps", type=int, default=0, help="fixed warmup/cosine horizon, 0 for constant LR")
     p.add_argument("--warmup", type=int, default=0)
     p.add_argument("--eval-every", type=int, default=0, help="also save best weights (0: final evaluation only)")

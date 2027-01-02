@@ -22,11 +22,14 @@ def plan(profile, global_batch, provider=None, gpu=None, gpus=None, probe=None,
         devices=cp.probe(probe)
     shape = PROFILES[profile]
     _, count = geometry(profile)
-    model = cp.Model(count,shape["layers"],shape["width"],shape["heads"],shape["context"],
+    executed = shape["layers"] * shape.get("passes", 1)
+    model = cp.Model(count,executed,shape["width"],shape["heads"],shape["context"],
                      shape["vocab"],checkpoint=checkpointing)
     report = cp.plan(devices,model,global_batch,reserve_percent=reserve,native_runner=True)
     estimate = report["selected"]
     output = {"status":report["status"],"profile":profile,"parameters":count,"devices":report["devices"],
+              "unique_blocks": shape["layers"], "executed_blocks": executed,
+              "fp32_gradient_bytes_per_rank": count * 4,
               "precision":report["precision"],"positions_per_update":global_batch*shape["context"],
               "reserve_percent":reserve, "estimate":estimate, "warnings":report["warnings"]}
     if estimate:

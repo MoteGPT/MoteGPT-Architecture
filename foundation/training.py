@@ -56,6 +56,7 @@ def make_recipe(data, *, device="cpu", precision="fp32", lr=.001, batch=1, accum
     return {
         "schema": "mote-run-1", "profile": m["profile"], "task": m["task"], "device": device,
         "fast": fast, "fast_sha": sha(Path(c.__file__).with_name("gpu_training.py")) if fast else None,
+        **({"depth_sha": sha(Path(c.depth.__file__))} if m["shape"].get("passes", 1) > 1 else {}),
         "precision": precision, "lr": lr, "batch": batch, "accum": accum, "every": every,
         "horizon": horizon, "warmup": warmup, "seed": seed, "val_batches": val_batches,
         "fused": fused, "checkpointing": checkpointing, "ddp": ddp, "threads": threads,
@@ -169,7 +170,7 @@ def recover(data: Path, run: Path, out: Path, init=None):
                     or identity.get("fast_sha")!=r["fast_sha"]
                     or identity["runner_sha"]!=r["trainer_sha"] or identity["policy_sha"]!=r["policy_sha"]):
                 raise ValueError("Previous checkpoint identity differs")
-            model = c.Nano1M(cfg).to(r["device"])
+            model = c.depth.install(c.Nano1M(cfg)).to(r["device"])
             c.verify_state(state["model"],model)
             if set(state["optimizer"]["state"]) != set(range(len(list(model.parameters())))):
                 raise ValueError("Missing optimizer moments")
