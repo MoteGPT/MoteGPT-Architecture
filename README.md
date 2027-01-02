@@ -1,63 +1,104 @@
-# ![MoteGPT Architecture](assets/header.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/header.png">
+  <img src="assets/mote.gif" width="100%" alt="MoteGPT Architecture — Train a language model on your own CPU. A pixel moth hovers beside a smiling computer.">
+</picture>
 
-[![CPU checks](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml/badge.svg?branch=main)](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml)　 **English** · [Русский](README-RU.md)　 /　 [Architecture](docs/architecture.md) · [Foundation](docs/foundation.md) · [Windows](docs/launcher.md) · [Validation](docs/validation.md)
+<p align="center">
+  <a href="README-RU.md"><b>Русский</b></a>　·　
+  <a href="#run-tiny">Quickstart</a>　·　
+  <a href="docs/architecture.md">Architecture</a>　·　
+  <a href="docs/foundation.md">Training guide</a>　·　
+  <a href="#research-notes">Research</a>
+</p>
 
-Train a small Russian–English language model from scratch, resume from a checkpoint and chat with it locally. **Foundation** connects the Native decoder to a tokenizer, trainer and inference engine. Seven independent [research modules](#choose-a-module) explore quantization, reasoning, memory, adaptation and evaluation.
+**What can a model with 999,432 parameters learn on your laptop?** MoteGPT lets you watch a four-layer Transformer go from random weights to its first Russian and English replies. The [training conversations](examples/foundation-mini.jsonl), [decoder](modules/MoteGPT-Native/model.py) and [training loop](tools/cloud_train.py) are all here.
 
-## Train a tiny model on CPU
+### Same prompt, different checkpoints
 
-Foundation trains a 999,432-parameter decoder from scratch on [short Russian and English conversations](examples/foundation-mini.jsonl). Start in the repository root with Python 3.11 x64. Create an environment with `python -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash.
+| SFT step | `Hello!` | `Кто ты?` · Who are you? |
+| ---: | :--- | :--- |
+| 60 | Я MoteGPT. | Привет! Долго |
+| 120 | Hi! How is your day going? | Я MoteGPT,, Мира! |
+| 240 | Hi! How is your day going? | Я MoteGPT,, небольшая языковая модель. |
+
+These are greedy replies from one [Tiny demo](foundation/demo.py) on CPU, with trailing spaces removed. Even the double comma came from the model. Both questions appear in training, so this shows memorization. Results can vary between runs.
+
+## Run Tiny
+
+Use **Python 3.11 x64** on Windows or Linux. No pretrained weights or API key required.
+
+```shell
+git clone https://github.com/MoteGPT/MoteGPT-Architecture.git
+cd MoteGPT-Architecture
+python -m venv .venv
+```
+
+Activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Then run:
 
 ```shell
 python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r foundation/requirements.txt
 python -m foundation demo --device cpu --out runs/demo
-python -m foundation chat --device cpu --bundle runs/demo/bundle --prompt "Hello!"
+python -m foundation chat --device cpu --bundle runs/demo/bundle
 ```
 
-Use an unused output path for each run. Check `runs/demo/demo.json` for `resume_equal`, `cached_text_equal` and `verification.weights_equal`. The five sample questions come from training and measure memorization. Omit `--prompt` to chat interactively.
+Try **`Hello!`** or **`Кто ты?`**. Use `/reset` between questions to clear the 128-token context and `/exit` to quit. Pick a fresh output directory for each demo.
 
-**Next:** [CUDA, custom data, SFT and the local API](docs/foundation.md) · [CPU tests and contribution guide](CONTRIBUTING.md) · [Reporting a security issue](SECURITY.md)
+<details>
+<summary><b>What happens during the demo?</b></summary>
 
-## Run the CPU checks on Windows
+1. A byte-level BPE tokenizer learns from the training split only.
+2. The trainer compares three continuous updates with one update followed by a restart and two more updates.
+3. Tiny fine-tunes for 240 steps on assistant replies and their end tokens.
+4. A new process reloads the exported weights and compares cached decoding with full recomputation.
 
-Double-click **`MoteGPT.cmd`** in the project folder. Use Windows x64 with 64-bit Python 3.11 or 3.12. On first launch the script verifies the source inventory, creates `.mote\venv` and downloads pinned CPU dependencies. Later runs reuse the environment. Live mode shows the active check, its output and elapsed time, then a summary for each module.
+Look in `runs/demo/demo.json` for `resume_equal`, `verification.weights_equal` and `cached_text_equal`. The report contains five final replies. To inspect earlier replies, export a copy of `runs/demo/tune/latest.pt` at the corresponding save step with `--data runs/demo/masked`.
 
-```powershell
-.\MoteGPT.cmd live                       # Full CPU suite; same as double-click
-.\MoteGPT.cmd live --module MoteTrain    # One module
-.\MoteGPT.cmd doctor                     # Inspect the setup without downloading
-.\MoteGPT.cmd check --plain --strict     # Fail if optional C checks are skipped
-```
+</details>
 
-For compiled checks, put 64-bit MinGW-w64 GCC on `PATH`. Without it, the portable checks still run and missing C coverage is marked **PARTIAL**. The launcher does not use a GPU or fetch model assets. [Offline setup, exit codes and exact coverage →](docs/launcher.md)
+### Take it further
 
-## Cloud compute
+| I want to… | Start here |
+| :--- | :--- |
+| Train on my own conversations | [Data format, restart and supervised fine-tuning](docs/foundation.md#training-and-recovery) |
+| Use a GPU | [CUDA setup](docs/foundation.md#cuda-demo) · [Plan GPU memory and batch size](docs/cloud-compute.md) |
+| Connect a local application | [Chat completions and streaming on localhost](docs/foundation.md#local-api) |
+| Read the implementation | [Tokenizer](foundation/codec.py) · [Checkpoints](foundation/training.py) · [Inference](foundation/runtime.py) |
 
-[Cloud configuration planner and portable native training](docs/cloud-compute.md): estimate memory and fixed global batch for Modal, Templar, CloudRift, and local hardware. The cloud catalog does not allocate resources. Accelerator support requires actual device checks; archived CPU research modules remain separately scoped.
+## Research notes
 
-## Choose a module
+Foundation uses the **[Native decoder](modules/MoteGPT-Native)**. It has grouped-query attention, rotary positions and tied embeddings. The [architecture guide](docs/architecture.md) covers the forward pass. [LoRA](modules/MoteGPT-Native/docs/LoRA.md) and [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md) have separate experiments.
 
-All eight modules are included locally. No separate repositories need to be cloned. [Verified source inventory and provenance](docs/source-inventory.md).
+Seven other modules can be tested independently. Their results include some useful failures:
+
+- **[MoteMemory](modules/MoteMemory)** — an n-gram baseline beat hashed suffix memory on the recorded byte-level task.
+- **[MoteReason](modules/MoteReason)** — shared blocks worked with a known graph depth. Confidence alone was unreliable for choosing when to stop.
+- **[MoteFrontier](modules/MoteFrontier)** — none of eight synthetic curriculum candidates passed the second-round quality gate.
 
 | Module | What to inspect |
-| :-- | :-- |
-| [Native / Nexus](modules/MoteGPT-Native) | Causal decoder, grouped attention, recurrent execution and [LoRA](modules/MoteGPT-Native/docs/LoRA.md) / [QLoRA](modules/MoteGPT-Native/docs/QLoRA.md). |
-| [MoteTrain](modules/MoteTrain) | Tiled NF4 projection and its input gradient for frozen weights on CPU. |
-| [MoteDirect](modules/MoteDirect) | Packed INT4/NF4 CPU projections for decoding one token at a time. |
-| [MoteReason](modules/MoteReason) | Shared blocks with a fixed number of passes on synthetic graph tasks. |
-| [MoteMemory](modules/MoteMemory) | Hashed suffix memory vs. dense and n-gram baselines in small byte-level models. |
-| [PEFT Research](modules/MoteGPT-PEFT-Research) | PrefixVJP reuses a shared prefix; Anchor studies which adapter changes a local penalty can constrain. |
-| [MoteFrontier](modules/MoteFrontier) | Generation, verification and difficulty-based selection of synthetic curriculum tasks. |
-| [MoteEval](modules/MoteEval) | Strict answer parsing and paired comparisons on Russian-language tasks. |
+| :--- | :--- |
+| [MoteTrain](modules/MoteTrain) | Tiled NF4 projection and input gradients for frozen CPU weights |
+| [MoteDirect](modules/MoteDirect) | Packed INT4/NF4 projections for single-token CPU decoding |
+| [PEFT Research](modules/MoteGPT-PEFT-Research) | Sharing a prefix across examples and constraining adapter changes |
+| [MoteEval](modules/MoteEval) | Strict answer parsing and paired comparisons on Russian tasks |
 
-## Read the results
+<details>
+<summary><b>Verify all eight modules on Windows</b></summary>
 
-**Verified on Windows CPU:** all 8 modules passed their 17 registered check groups, including the 3 compiled C kernels, using an existing Python environment. The launcher also passed 14 regression tests. [Hardening results](docs/source-hardening.md). This run tested source behavior on bounded inputs, not a fresh dependency install, model quality or all eight methods working in the same decoder.
+Double-click `MoteGPT.cmd` with Python 3.11 or 3.12 x64 installed. The launcher checks [source hashes](MODULES.json), sets up `.mote\venv` and downloads pinned CPU dependencies. Compiled checks require 64-bit MinGW-w64 GCC on `PATH`. Missing C coverage is marked **PARTIAL**.
 
-- **Kernels:** compare MoteTrain and MoteDirect against their numerical references on the documented shapes. Bytes used by packed weights do not measure total RAM; a faster projection need not speed up a whole training step.
-- **Model experiments:** an n-gram control beat MoteMemory in its recorded byte-model experiment. MoteReason used a known graph depth; confidence alone did not route reliably. None of the eight MoteFrontier R2 candidates passed the quality gate.
+```powershell
+.\MoteGPT.cmd doctor
+.\MoteGPT.cmd live --module MoteTrain
+.\MoteGPT.cmd check --plain --strict
+```
 
-To check just the snapshot inventory and content hashes, run `python tools/verify_modules.py` against [MODULES.json](MODULES.json). For full native training, the original hash-pinned assets must be supplied separately.
+To check file hashes alone, run `python tools/verify_modules.py`. The [recorded Windows run](docs/source-hardening.md) passed 17 check groups including three C kernels. Kernel timings only cover the measured operation. See the [launcher guide](docs/launcher.md), [source inventory](docs/source-inventory.md) and [validation policy](docs/validation.md).
 
-The repository includes small test fixtures. It excludes pretrained weights, fitted tokenizers, private corpora and benchmark answers. No new license is granted. Third-party terms still apply. Pretraining a model of around 1B parameters, with a possible scale-up to 3B, remains a project goal. [Project history →](docs/project-history.md)
+</details>
+
+---
+
+[![CPU checks](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml/badge.svg?branch=main)](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml)　 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Project history](docs/project-history.md)
+
+The repository includes source and small fixtures. Private corpora, fitted tokenizers, model weights and benchmark answers are excluded. No new license is granted. Third-party terms still apply.
