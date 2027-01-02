@@ -1,8 +1,23 @@
 # ![MoteGPT Architecture](assets/header.svg)
 
-[English](README.md) · **Русский**　 /　 [Устройство архитектуры](docs/architecture.md) · [Запуск на Windows](docs/launcher.md) · [Правила проверки](docs/validation.md)
+[![Проверки CPU](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml/badge.svg?branch=main)](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml)　 [English](README.md) · **Русский**　 /　 [Архитектура](docs/architecture.md) · [Foundation](docs/foundation-ru.md) · [Windows](docs/launcher.md) · [Проверки](docs/validation.md)
 
-Мы разрабатываем компактные языковые модели для обычных компьютеров, с упором на русский и английский языки. MoteGPT-Architecture — основной репозиторий: наш декодер и семь исследовательских модулей собраны в одном проекте. Их можно изучать и проверять по отдельности. Это исходный код, а не готовая модель со всеми восемью технологиями.
+Здесь можно с нуля обучить небольшую языковую модель на русском и английском, продолжить обучение с сохранённого шага и открыть локальный чат. **Foundation** объединяет декодер Native, токенизатор, тренер и генерацию ответов. Ещё семь [исследовательских модулей](#где-искать-нужный-код) посвящены квантизации, рассуждениям, памяти, адаптации и оценке моделей.
+
+## Обучить маленькую модель на CPU
+
+Foundation обучает с нуля декодер на 999 432 параметра на [коротких диалогах на русском и английском](examples/foundation-mini.jsonl). Понадобится Python 3.11 x64. В корне проекта создайте окружение командой `python -m venv .venv`. Активируйте его через `.venv\Scripts\Activate.ps1` в PowerShell или `source .venv/bin/activate` в Bash.
+
+```shell
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r foundation/requirements.txt
+python -m foundation demo --device cpu --out runs/demo
+python -m foundation chat --device cpu --bundle runs/demo/bundle --prompt "Привет!"
+```
+
+Для каждого запуска выбирайте новый каталог. В `runs/demo/demo.json` проверьте `resume_equal`, `cached_text_equal` и `verification.weights_equal`. Пять вопросов из отчёта взяты из обучения и показывают запоминание. Для интерактивного чата уберите `--prompt`.
+
+**Дальше:** [CUDA, свой корпус, SFT и локальный API](docs/foundation-ru.md) · [Рецепты Pilot](docs/pilot-recipes-ru.md) · [Проверки и вклад в проект](CONTRIBUTING.md) · [Сообщить об уязвимости](SECURITY.md)
 
 ## Как проверить код на Windows
 
@@ -45,4 +60,4 @@
 
 Чтобы проверить только состав и хеши исходников из [MODULES.json](MODULES.json), запустите `python tools/verify_modules.py`. Для полного обучения исходной архитектуры отдельно потребуются файлы, соответствующие зафиксированным хешам.
 
-Здесь опубликованы исходники: без весов, токенизатора, датасетов и ответов на бенчмарки. Новая лицензия не предоставляется, условия сторонних лицензий сохраняются. Предобучение собственной модели примерно на 1 млрд параметров с возможным переходом к 3 млрд остаётся целью, а не готовым чекпоинтом или местом в рейтинге. [История проекта →](docs/project-history.md)
+В репозитории есть небольшие тестовые примеры. Готовые веса, обученный токенизатор, закрытые корпуса и ответы на бенчмарки не публикуются. Новая лицензия не предоставляется, условия сторонних лицензий сохраняются. Предобучение собственной модели примерно на 1 млрд параметров с возможным переходом к 3 млрд остаётся целью проекта. [История проекта →](docs/project-history.md)

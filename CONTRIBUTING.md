@@ -1,0 +1,25 @@
+# Working on MoteGPT
+
+Bug reports and proposed changes can be written in English or Russian. Include the command, expected behavior, actual result, Python and PyTorch versions, OS and device. Use a minimal synthetic example. For sensitive reports, follow [SECURITY.md](SECURITY.md).
+
+## Local checks
+
+Use Python 3.11 x64 and the [CPU setup](README.md) from the repository root. The first command only needs the standard library.
+
+```shell
+python tools/verify_modules.py
+python -B -X utf8 -m unittest discover -s tests
+python -B -X utf8 -m unittest discover -s tools
+```
+
+The last command starts local Gloo workers. Allow loopback connections. For full Windows module coverage, see the [launcher guide](docs/launcher.md). Report skipped checks and indicate whether you used a GPU.
+
+## Before submitting
+
+- Keep changes focused. Add a regression test for behavior changes and update both README files if setup changes.
+- Preserve exact bytes in `modules/`. Coordinate intentional module changes with updates to `MODULES.json` and any affected snapshot manifests. Review the diff before changing hashes.
+- If Foundation gains a runtime dependency, update `foundation/requirements.txt` or the explicit file list in `tools/pack_foundation.py` as appropriate.
+- Keep local inputs in `datasets/` or `private/` and outputs in `runs/`. Check `git status --short` and `git diff --cached` for private content. Only include fixtures you have permission to share.
+- Follow the [validation policy](docs/validation.md) for performance and quality claims. Include hardware, precision, workload and the baseline.
+
+Source availability does not grant a general redistribution license. Preserve existing notices and third-party terms.

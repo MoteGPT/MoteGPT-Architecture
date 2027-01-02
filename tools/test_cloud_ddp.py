@@ -86,6 +86,34 @@ class DistributedCPU(unittest.TestCase):
                     torch.testing.assert_close(t,s[2]["optimizer"]["state"][k][n],rtol=2e-5,atol=2e-6)
             self.assertFalse(any(p.glob("*.lock")))
 
+    def test_ddp_unequal_assistant_targets_match_single_global_batch(self):
+        if not torch.distributed.is_available() or not torch.distributed.is_gloo_available():
+            self.skipTest("PyTorch Gloo unavailable")
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            rng = np.random.default_rng(77)
+            for name in ("train", "val"):
+                np.save(p/(name+".npy"), rng.integers(0, 32, 33, dtype=np.int32))
+            mask = np.zeros(33, dtype=np.uint8)
+            for i, size in enumerate([1, 4, 2, 6]):
+                mask[8*i+2:8*i+2+size] = 1
+            np.save(p/"mask.npy", mask)
+            common = ["--train",str(p/"train.npy"),"--validation",str(p/"val.npy"),
+                      "--train-mask",str(p/"mask.npy"),"--validation-mask",str(p/"mask.npy"),
+                      "--device","cpu","--precision","fp32","--width","16","--layers","1",
+                      "--heads","2","--kv-heads","1","--ff","32","--vocab","32","--context","8",
+                      "--steps","1","--shuffle","--eval-every","1","--val-batches","4"]
+            ddp = self.launch([*common,"--ddp","--checkpoint",str(p/"two.pt"),"--accum","2"])
+            one = self.launch([*common,"--checkpoint",str(p/"one.pt"),"--micro-batch","4"],world=1)
+            for out in (ddp, one):
+                self.assertEqual(out[-1]["processed_target_tokens"], 13)
+                self.assertEqual(out[-1]["validation_target_tokens"], 13)
+            self.assertAlmostEqual(ddp[1]["loss"], one[1]["loss"], places=5)
+            a, b = [torch.load(p/name, weights_only=True, map_location="cpu") for name in ("two.pt","one.pt")]
+            for k, row in a["optimizer"]["state"].items():
+                torch.testing.assert_close(row["exp_avg"], b["optimizer"]["state"][k]["exp_avg"],
+                                           rtol=2e-5, atol=2e-6)
+
 
 if __name__=="__main__":
     unittest.main()

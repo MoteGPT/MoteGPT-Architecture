@@ -23,3 +23,20 @@ datasets/
 
 # Per-checkout CPU environment and run logs
 /.mote/
+
+# Private evaluation inputs, local exports and generated packages
+/private/
+/data/
+/weights/
+/artifacts/
+*.zip
+*.tar
+*.tar.gz
+*.jsonl
+!/examples/foundation-mini.jsonl
+!/examples/diagnostic.jsonl
+*.pfx
+*.p12
+.ruff_cache/
+.pytest_cache/
+.coverage

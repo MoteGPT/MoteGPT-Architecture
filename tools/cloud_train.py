@@ -30,6 +30,11 @@ import weakref
 import numpy as np
 import torch
 
+if __package__:
+    from . import training_policy as policy
+else:
+    import training_policy as policy
+
 NATIVE = Path(__file__).resolve().parents[1] / "modules" / "MoteGPT-Native"
 sys.path.insert(0, str(NATIVE))
 from model import ModelConfig, Nano1M
@@ -53,8 +58,8 @@ def digest(path):
 
 
 class Tokens:
-    """Read-only mmap; never load the whole corpus or an epoch permutation."""
-    def __init__(self, path, vocab, context):
+    """Read-only mmap. An optional binary mask selects supervised targets."""
+    def __init__(self, path, vocab, context, *, mask=None, shuffle_seed=None):
         self.path = Path(path).resolve(strict=True)
         if self.path.suffix.lower() != ".npy" or not self.path.is_file():
             raise ValueError("Token input must be an ordinary .npy file")
@@ -80,17 +85,58 @@ class Tokens:
                 raise ValueError("Token outside configured vocabulary")
             canonical.update(np.asarray(part,dtype="<i8").tobytes())
         self.token_sha = canonical.hexdigest()
+        self.shuffle_seed = shuffle_seed
+        self.mask = self.mask_sha = None
+        if mask is not None:
+            self.mask_path = Path(mask).resolve(strict=True)
+            self.mask_identity = file_identity(self.mask_path)
+            self.mask_sha = digest(self.mask_path)
+            labels = np.load(self.mask_path, mmap_mode="r", allow_pickle=False, max_header_size=4096)
+            if (not isinstance(labels, np.memmap) or labels.shape != self.data.shape
+                    or labels.dtype != np.uint8 or len(labels) != self.rows*context+1
+                    or labels.offset+labels.nbytes != self.mask_identity[2]
+                    or labels[0] or labels[-1]):
+                raise ValueError("Invalid aligned uint8 mask")
+            for start in range(0, self.rows, max(1, SCAN//context)):
+                part = labels[1+start*context:1+(start+max(1, SCAN//context))*context].reshape(-1, context)
+                if part.max() > 1 or not part.any(axis=1).all() or part[:, -1].any():
+                    raise ValueError("Masks must be binary, nonempty per row, and exclude next BOS")
+            self.mask = labels
         self.unchanged()
 
     def unchanged(self):
         if self.identity != file_identity(self.path):
             raise ValueError("Dataset changed during run")
+        if self.mask is not None and file_identity(self.mask_path) != self.mask_identity:
+            raise ValueError("Target mask changed during run")
+
+    def indices(self, start, count):
+        if self.shuffle_seed is None:
+            return (np.arange(count, dtype=np.int64) + (start % self.rows)) % self.rows
+        return np.fromiter((policy.row_number(i, self.rows, self.shuffle_seed)
+                            for i in range(start, start+count)), dtype=np.int64, count=count)
+
+    def targets(self, start, count):
+        if self.mask is None:
+            return self.context*count
+        view = self.mask[1:].reshape(-1, self.context)
+        stride = max(1, SCAN // self.context)
+        return sum(int(view[self.indices(i, min(stride, start+count-i))].sum())
+                   for i in range(start, start+count, stride))
 
     def batch(self, start, count, device):
         # Wrap by rows; adjacent windows share one target/input boundary only.
-        offsets = ((np.arange(count, dtype=np.int64) + (start % self.rows)) % self.rows) * self.context
-        ids = np.asarray(self.data[offsets[:, None] + np.arange(self.context + 1)], dtype=np.int64)
-        return torch.from_numpy(ids[:, :-1].copy()).to(device), torch.from_numpy(ids[:, 1:].copy()).to(device)
+        offsets = self.indices(start, count) * self.context
+        columns = offsets[:, None] + np.arange(self.context + 1)
+        ids = np.asarray(self.data[columns], dtype=np.int64)
+        x, y = ids[:, :-1], ids[:, 1:].copy()
+        if self.mask is not None:
+            targets = self.mask[columns[:, 1:]]
+            y[targets == 0] = -100
+            # Only strip trailing columns that affect no target in this batch.
+            width = int(np.flatnonzero(targets.any(axis=0))[-1]) + 1
+            x, y = x[:, :width], y[:, :width]
+        return torch.from_numpy(x.copy()).to(device), torch.from_numpy(y).to(device)
 
 
 def enable_activation_checkpoint(model):
@@ -164,6 +210,15 @@ def validate_args(a):
         raise ValueError("Invalid training bounds")
     if a.micro_batch * a.context > 262144:
         raise ValueError("Microbatch exceeds 262144 token safety guard")
+    if bool(a.train_mask) != bool(a.validation_mask):
+        raise ValueError("Train and validation masks must be supplied together")
+    if a.schedule_steps:
+        if not (max(2, a.steps) <= a.schedule_steps <= 10**7 and 0 <= a.warmup < a.schedule_steps):
+            raise ValueError("Invalid fixed schedule or warmup")
+    elif a.warmup:
+        raise ValueError("Warmup needs an explicit schedule horizon")
+    if not 0 <= a.eval_every <= 10**7:
+        raise ValueError("Invalid evaluation interval")
 
 
 def amp(device, precision):
@@ -206,13 +261,22 @@ def locked_checkpoint(path):
     if path.suffix.lower() != ".pt" or path.is_symlink():
         raise ValueError("Checkpoint must be a non-symlink .pt path")
     path.parent.mkdir(parents=True, exist_ok=True)
-    lock = path.with_suffix(path.suffix + ".lock")
-    fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    # OS-owned locks are released even if the worker dies between updates.
+    # On POSIX never unlink a flock inode while another process may open it.
+    if os.name == "nt":
+        lock = path.with_suffix(path.suffix + ".lock")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_TEMPORARY
+    else:
+        import fcntl
+        lock = path.with_suffix(path.suffix + ".guard")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+    fd = os.open(lock, flags, 0o600)
     try:
-        os.close(fd)
+        if os.name != "nt":
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
     finally:
-        lock.unlink()
+        os.close(fd)
 
 
 def verify_state(saved, model):
@@ -222,7 +286,7 @@ def verify_state(saved, model):
     for k, t in actual.items():
         s = saved[k]
         if (not isinstance(s, torch.Tensor) or s.shape != t.shape or s.dtype != t.dtype
-                or not torch.isfinite(s).all().item()):
+                or not torch.isfinite(s.to(t.device)).all().item()):
             raise ValueError(f"Invalid checkpoint weight: {k}")
 
 
@@ -231,8 +295,8 @@ def restore(path, identity, model, opt, scaler, params):
     # Resume local trusted checkpoints only; also bound file size before loading.
     if path.stat().st_size > 16*params + 64*MIB:
         raise ValueError("Checkpoint exceeds expected size")
-    saved = torch.load(path, map_location="cpu", weights_only=True)
-    if not isinstance(saved, dict) or set(saved) != {"identity", "step", "model", "optimizer", "scaler"}:
+    saved = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    if not isinstance(saved, dict) or set(saved) != {"identity", "step", "model", "optimizer", "scaler", "supervised_tokens"}:
         raise ValueError("Invalid checkpoint schema")
     if saved["identity"] != identity or type(saved["step"]) is not int or saved["step"] < 1:
         raise ValueError("Checkpoint run identity differs")
@@ -250,18 +314,27 @@ def restore(path, identity, model, opt, scaler, params):
             raise ValueError("Invalid checkpoint AdamW state")
         for key in ("exp_avg", "exp_avg_sq"):
             t = row[key]
-            if (not isinstance(t, torch.Tensor) or t.dtype != p.dtype or t.shape != p.shape
-                    or not torch.isfinite(t).all().item()):
+            if not isinstance(t, torch.Tensor) or t.dtype != p.dtype or t.shape != p.shape:
                 raise ValueError("Invalid checkpoint AdamW moment")
-            if key == "exp_avg_sq" and (t < 0).any().item():
+            moment = t.to(p.device)
+            if not torch.isfinite(moment).all().item():
+                raise ValueError("Nonfinite checkpoint AdamW moment")
+            if key == "exp_avg_sq" and (moment < 0).any().item():
                 raise ValueError("Negative checkpoint AdamW second moment")
+            del moment
         t = row["step"]
-        if not isinstance(t, torch.Tensor) or t.numel() != 1 or t.item() != saved["step"]:
+        if not isinstance(t, torch.Tensor) or t.numel() != 1 or t.to(p.device).item() != saved["step"]:
             raise ValueError("Checkpoint AdamW step differs")
     model.load_state_dict(saved["model"], strict=True)
     opt.load_state_dict(state)
     scaler.load_state_dict(saved["scaler"])
-    return saved["step"]
+    targets = saved["supervised_tokens"]
+    positions = (saved["step"] * identity["micro_batch"] * identity["accum"]
+                 * identity.get("world_size", 1) * identity["model"]["max_seq_len"])
+    if (type(targets) is not int or not 1 <= targets <= positions
+            or (not identity["train_mask_sha"] and targets != positions)):
+        raise ValueError("Invalid supervised token count")
+    return saved["step"], targets
 
 
 @torch.no_grad()
@@ -275,7 +348,7 @@ def evaluate(model, data, device, a):
             with amp(device, a.precision):
                 logits, loss = model(x, targets=y)
             del logits
-            tokens = y.numel()
+            tokens = data.targets(i, min(a.micro_batch, count-i))
             total += loss.item()*tokens
             n += tokens
             del x, y, loss
@@ -352,6 +425,8 @@ def run(a):
     rank, world = topology(a)
     cfg, count = geometry(a)
     device = select_device(a, rank)
+    if a.fused_adamw and device.type != "cuda":
+        raise ValueError("This runner only enables fused AdamW on accelerator devices")
     torch.set_num_threads(a.threads)
     torch.manual_seed(a.seed)
     dist = None
@@ -373,6 +448,7 @@ def run(a):
 
 
 def _run(a, cfg, count, device, rank, world, dist):
+    wall_start = time.perf_counter()
     free_start = None
     if device.type == "cuda":
         # Conservative persistent-state/logits estimate, NOT a peak-memory prediction.
@@ -382,17 +458,29 @@ def _run(a, cfg, count, device, rank, world, dist):
         if lower > free*.9:
             raise ValueError("Full AdamW state/logit estimate exceeds 90% of free VRAM; reduce geometry or use another stack")
         torch.cuda.reset_peak_memory_stats(device)
-    train = Tokens(a.train, a.vocab, a.context)
-    val = Tokens(a.validation, a.vocab, a.context)
+    train = Tokens(a.train, a.vocab, a.context, mask=a.train_mask,
+                   shuffle_seed=a.seed if a.shuffle else None)
+    val = Tokens(a.validation, a.vocab, a.context, mask=a.validation_mask)
     if os.path.samefile(train.path, val.path) or train.sha == val.sha or train.token_sha == val.token_sha:
         raise ValueError("Train and validation corpus must be distinct files/content")
     if dist is not None and train.rows < world*a.micro_batch*a.accum:
         raise ValueError("Need at least one global update of distinct token rows for DDP")
     checkpoint = Path(a.checkpoint).absolute()
-    if checkpoint.resolve() in (train.path, val.path):
+    inputs = {Path(p).resolve() for p in (a.train, a.validation, a.train_mask, a.validation_mask,
+                                         a.init_weights, a.dataset_manifest) if p}
+    best = checkpoint.with_suffix(".best.pt")
+    previous = checkpoint.with_suffix(".previous.pt")
+    outputs = [checkpoint] + ([best] if a.eval_every else []) + ([previous] if a.keep_previous else [])
+    if any(p.resolve() in inputs for p in outputs):
         raise ValueError("Checkpoint overlaps dataset")
-    identity = {"schema": 1, "model": cfg.to_dict(), "params": count,
+    identity = {"schema": 2, "model": cfg.to_dict(), "params": count,
         "native_sha": digest(NATIVE / "model.py"), "runner_sha": digest(Path(__file__)),
+        "policy_sha": digest(Path(policy.__file__)), "shuffle":a.shuffle, "fused_adamw":a.fused_adamw,
+        "schedule_steps":a.schedule_steps, "warmup":a.warmup,
+        "eval_every":a.eval_every, "val_batches":a.val_batches,
+        "train_mask_sha":train.mask_sha, "validation_mask_sha":val.mask_sha,
+        "dataset_sha":digest(Path(a.dataset_manifest)) if a.dataset_manifest else None,
+        "initial_sha":digest(Path(a.init_weights)) if a.init_weights else None,
         "train_sha": train.sha, "validation_sha": val.sha, "seed": a.seed,
         "device": str(device) if dist is None else a.device, "precision": a.precision, "micro_batch": a.micro_batch,
         "accum": a.accum, "threads": a.threads, "lr": a.lr,
@@ -404,7 +492,7 @@ def _run(a, cfg, count, device, rank, world, dist):
         if device.type=="cuda":
             identity["gpu"] = peer_objects(dist, torch.cuda.get_device_name(device), world)
         signatures = peer_objects(dist, (identity, str(checkpoint.resolve()), a.steps,
-                                    a.resume, a.save_every, a.val_batches, a.collective_timeout), world)
+                                    a.resume, a.save_every, a.keep_previous, a.val_batches, a.collective_timeout), world)
         if any(s != signatures[0] for s in signatures):
             raise ValueError("DDP ranks disagree on run identity/settings/output")
     elif device.type == "cuda":
@@ -412,23 +500,47 @@ def _run(a, cfg, count, device, rank, world, dist):
     with shared_lock(checkpoint, dist, rank):
         if checkpoint.exists() != a.resume:
             raise ValueError("Use --resume only with an existing trusted checkpoint; never overwrite a fresh run")
+        for side in outputs[1:]:
+            if side.is_symlink() or (side.exists() and not a.resume):
+                raise ValueError(f"Existing checkpoint sidecar: {side.name}")
         model = Nano1M(cfg).to(device)
         if a.activation_checkpoint:
             enable_activation_checkpoint(model)
         if model.num_params() != count:
             raise RuntimeError("Parameter count formula differs from native graph")
-        opt = torch.optim.AdamW(model.parameters(), lr=a.lr, foreach=False, fused=False)
+        if a.init_weights and not a.resume:
+            from safetensors.torch import load_file
+            if Path(a.init_weights).stat().st_size > 4*count+64*MIB:
+                raise ValueError("Initial weights too large")
+            initial = load_file(str(a.init_weights), device=str(device))
+            verify_state(initial, model)
+            model.load_state_dict(initial, strict=True)
+            del initial
+        opt = torch.optim.AdamW(model.parameters(), lr=a.lr, foreach=False, fused=a.fused_adamw)
         scaler = torch.amp.GradScaler("cuda", init_scale=1024., enabled=a.precision == "fp16")
-        start = restore(checkpoint, identity, model, opt, scaler, count) if a.resume else 0
+        start, supervised = restore(checkpoint, identity, model, opt, scaler, count) if a.resume else (0, 0)
+        starting_targets = supervised
         if start >= a.steps:
             raise ValueError("--steps must be greater than checkpoint's completed steps")
         wrapped = model if dist is None else torch.nn.parallel.DistributedDataParallel(
             model, device_ids=[device.index] if device.type=="cuda" else None,
             broadcast_buffers=False, gradient_as_bucket_view=True)
         per_step = a.micro_batch*a.accum*a.context*world
+        def previous_score():
+            if not (a.eval_every and best.exists()):
+                return None
+            if best.stat().st_size > 4*count + 64*MIB:
+                raise ValueError("Oversized best checkpoint")
+            prior = torch.load(best, weights_only=True, map_location="cpu")
+            if prior["identity"] != identity or not math.isfinite(prior["validation_loss"]):
+                raise ValueError("Best snapshot identity differs")
+            verify_state(prior["model"], model)
+            return (prior["step"], prior["validation_loss"])
+        best_score = root_call(dist, rank, previous_score)
         if rank == 0:
             emit(event="start", parameters=count, start_step=start, target_steps=a.steps,
-                 target_tokens_per_step=per_step, device=a.device, precision=a.precision, world_size=world,
+                 target_tokens_per_step=per_step if train.mask is None else None,
+                 positions_per_step=per_step, device=a.device, precision=a.precision, world_size=world,
                  backend="rocm" if torch.version.hip and device.type=="cuda" else device.type,
                  train_sha=train.sha, validation_sha=val.sha, train_rows=train.rows, validation_rows=val.rows)
         wrapped.train()
@@ -438,8 +550,28 @@ def _run(a, cfg, count, device, rank, world, dist):
         def save():
             train.unchanged()
             val.unchanged()
+            if a.keep_previous and checkpoint.exists():
+                policy.retain_previous(checkpoint)
             atomic_save(checkpoint, {"identity":identity, "step":completed,
+                "supervised_tokens":supervised,
                 "model":model.state_dict(), "optimizer":opt.state_dict(), "scaler":scaler.state_dict()})
+
+        def validate():
+            val.unchanged()
+            loss, labels = evaluate(model, val, device, a)
+            val.unchanged()
+            if a.eval_every and completed and (not best_score or loss < best_score[1]):
+                atomic_save(best, {"identity":identity, "step":completed,
+                                   "model":model.state_dict(), "validation_loss":loss})
+                current = (completed, loss)
+            else:
+                current = best_score
+            if a.eval_every:
+                emit(event="validation", step=completed, validation_loss=loss,
+                     validation_target_tokens=labels, best=current)
+            return loss, labels, current
+
+        last_validated = -1
 
         for step in range(start, a.steps):
             if root_call(dist, rank, lambda: checkpoint.with_suffix(checkpoint.suffix + ".STOP").exists()):
@@ -447,12 +579,20 @@ def _run(a, cfg, count, device, rank, world, dist):
             train.unchanged()
             synchronize(device)
             t0 = time.perf_counter()
+            lr = policy.learning_rate(a, step+1)
+            for group in opt.param_groups:
+                group["lr"] = lr
             opt.zero_grad(set_to_none=True)
             total = 0.
+            rows_per_step = world*a.accum*a.micro_batch
+            global_targets = train.targets(step*rows_per_step, rows_per_step)
+            local_targets = 0
             for micro in range(a.accum):
                 # Each rank receives a different consecutive row slice.
                 offset = ((step*a.accum+micro)*world+rank)*a.micro_batch
                 x, y = train.batch(offset, a.micro_batch, device)
+                labels = train.targets(offset, a.micro_batch)
+                local_targets += labels
                 sync_context = wrapped.no_sync() if dist is not None and micro+1<a.accum else nullcontext()
                 with sync_context:
                     with amp(device, a.precision):
@@ -461,8 +601,9 @@ def _run(a, cfg, count, device, rank, world, dist):
                     value = loss.detach().item()
                     if not math.isfinite(value):
                         raise RuntimeError("Nonfinite loss; last committed checkpoint preserved")
-                    total += value
-                    scaler.scale(loss/a.accum).backward()
+                    total += value * labels
+                    # DDP averages gradients. Weight by supervised tokens, not padded rows.
+                    scaler.scale(loss * (labels * world / global_targets)).backward()
                 del x, y, loss
             scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True,
@@ -470,35 +611,36 @@ def _run(a, cfg, count, device, rank, world, dist):
             old_scale = scaler.get_scale()
             scaler.step(opt)
             scaler.update()
+            for group in opt.param_groups:
+                group["lr"] = a.lr  # checkpoint uses base rate, schedule is indexed by step
             if scaler.get_scale() < old_scale:
                 raise RuntimeError("FP16 update skipped; last checkpoint preserved")
             opt.zero_grad(set_to_none=True)
             synchronize(device)
             seconds = time.perf_counter()-t0
-            mean_loss = total/a.accum
             if dist is not None:
-                # Equal labels per rank: arithmetic mean gives global token loss.
-                stats = torch.tensor([mean_loss, seconds], dtype=torch.float64, device=device)
-                dist.all_reduce(stats[0:1], op=dist.ReduceOp.SUM)
-                dist.all_reduce(stats[1:2], op=dist.ReduceOp.MAX)
-                mean_loss, seconds = stats[0].item()/world, stats[1].item()
+                stats = torch.tensor([total, local_targets, seconds], dtype=torch.float64, device=device)
+                dist.all_reduce(stats[:2], op=dist.ReduceOp.SUM)
+                dist.all_reduce(stats[2:], op=dist.ReduceOp.MAX)
+                total, local_targets, seconds = stats.tolist()
+            if local_targets != global_targets:
+                raise RuntimeError("Inconsistent supervised token count")
+            mean_loss = total/global_targets
             times += seconds
             completed = step+1
+            supervised += global_targets
             if rank == 0:
-                emit(event="step", step=completed, loss=mean_loss, processed_target_tokens=completed*per_step,
-                    seconds=seconds, target_tokens_s=per_step/seconds)
+                emit(event="step", step=completed, lr=lr, loss=mean_loss, processed_target_tokens=supervised,
+                     processed_positions=completed*per_step, seconds=seconds, target_tokens_s=global_targets/seconds)
             if completed % a.save_every == 0 or completed == a.steps:
                 root_call(dist, rank, save)
+            if a.eval_every and completed % a.eval_every == 0:
+                loss, labels, best_score = root_call(dist, rank, validate)
+                last_validated = completed
         if completed > start and completed % a.save_every and completed != a.steps:
             root_call(dist, rank, save)
-
-        # Rank zero evaluates the unwrapped model (no DDP collectives).
-        def validate():
-            val.unchanged()
-            loss, labels = evaluate(model, val, device, a)
-            val.unchanged()
-            return loss, labels
-        loss, labels = root_call(dist, rank, validate)
+        if last_validated != completed:
+            loss, labels, best_score = root_call(dist, rank, validate)
         memory = None
         if device.type=="cuda":
             synchronize(device)
@@ -507,10 +649,13 @@ def _run(a, cfg, count, device, rank, world, dist):
                 "peak_allocated_bytes":torch.cuda.max_memory_allocated(device),
                 "peak_reserved_bytes":torch.cuda.max_memory_reserved(device)}, world)
         if rank == 0:
+            wall = time.perf_counter()-wall_start
             emit(event="result", status="complete" if completed==a.steps else "stopped",
-                 completed_steps=completed, processed_target_tokens=completed*per_step,
+                 completed_steps=completed, processed_target_tokens=supervised,
+                 processed_positions=completed*per_step, best=best_score,
                  validation_loss=loss, validation_target_tokens=labels, training_seconds=times,
-                 target_tokens_s=(completed-start)*per_step/times if times else 0.,
+                 target_tokens_s=(supervised-starting_targets)/times if times else 0.,
+                 run_seconds=wall, run_target_tokens_s=(supervised-starting_targets)/wall,
                  world_size=world, cuda_allocator=memory,
                  cuda_allocator_scope="PyTorch allocator from before model allocation through validation; not whole-device peak",
                  scope="native reference, full AdamW, replicated DDP or single device; split provenance is user's responsibility")
@@ -525,6 +670,16 @@ def parser():
     p.add_argument("--resume", action="store_true")
     p.add_argument("--ddp", action="store_true", help="explicit single-node torchrun (Gloo CPU / NCCL CUDA or ROCm)")
     p.add_argument("--activation-checkpoint", action="store_true", help="non-reentrant recomputation of each native decoder block")
+    p.add_argument("--shuffle", action="store_true", help="stateless permutation within each epoch")
+    p.add_argument("--fused-adamw", action="store_true", help="opt in to PyTorch fused AdamW on accelerator")
+    p.add_argument("--schedule-steps", type=int, default=0, help="fixed warmup/cosine horizon, 0 for constant LR")
+    p.add_argument("--warmup", type=int, default=0)
+    p.add_argument("--eval-every", type=int, default=0, help="also save best weights (0: final evaluation only)")
+    p.add_argument("--keep-previous", action="store_true", help="retain the prior full checkpoint")
+    p.add_argument("--dataset-manifest", help="bind a dataset manifest digest to the run")
+    p.add_argument("--init-weights", help="initial FP32 .safetensors model for a fresh stage")
+    p.add_argument("--train-mask", help="uint8 NPY selecting non-padding assistant responses")
+    p.add_argument("--validation-mask")
     p.add_argument("--collective-timeout", type=int, default=120, help="DDP collective timeout seconds, including save/eval delays")
     for name, default in (("width",128),("layers",4),("heads",4),("kv-heads",2),
         ("ff",272),("vocab",4096),("context",128),("micro-batch",1),("accum",1),

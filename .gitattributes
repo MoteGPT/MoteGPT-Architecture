@@ -2,3 +2,13 @@
 modules/** -text
 /MoteGPT.cmd text eol=crlf
 /tools/*.py text eol=lf
+/Foundation.cmd text eol=crlf
+/FoundationChat.cmd text eol=crlf
+/foundation/*.py text eol=lf
+/foundation/*.json text eol=lf
+/examples/*.jsonl text eol=lf
+/tests/*.py text eol=lf
+/.github/workflows/*.yml text eol=lf
+/docs/foundation*.md text eol=lf
+/docs/pilot-recipes-ru.md text eol=lf
+/docs/production-plan-ru.md text eol=lf

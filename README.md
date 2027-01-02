@@ -1,8 +1,23 @@
 # ![MoteGPT Architecture](assets/header.svg)
 
-**English** · [Русский](README-RU.md)　 /　 [Architecture notes](docs/architecture.md) · [Windows launcher](docs/launcher.md) · [Validation policy](docs/validation.md)
+[![CPU checks](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml/badge.svg?branch=main)](https://github.com/MoteGPT/MoteGPT-Architecture/actions/workflows/cpu.yml)　 **English** · [Русский](README-RU.md)　 /　 [Architecture](docs/architecture.md) · [Foundation](docs/foundation.md) · [Windows](docs/launcher.md) · [Validation](docs/validation.md)
 
-MoteGPT studies how to train, adapt and run small language models on ordinary hardware, with a focus on Russian and English. MoteGPT-Architecture is the canonical source repository: the native decoder and seven independent research modules are included directly in one checkout. Each can be inspected and checked on its own; together they are a source collection, not a released model.
+Train a small Russian–English language model from scratch, resume from a checkpoint and chat with it locally. **Foundation** connects the Native decoder to a tokenizer, trainer and inference engine. Seven independent [research modules](#choose-a-module) explore quantization, reasoning, memory, adaptation and evaluation.
+
+## Train a tiny model on CPU
+
+Foundation trains a 999,432-parameter decoder from scratch on [short Russian and English conversations](examples/foundation-mini.jsonl). Start in the repository root with Python 3.11 x64. Create an environment with `python -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash.
+
+```shell
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r foundation/requirements.txt
+python -m foundation demo --device cpu --out runs/demo
+python -m foundation chat --device cpu --bundle runs/demo/bundle --prompt "Hello!"
+```
+
+Use an unused output path for each run. Check `runs/demo/demo.json` for `resume_equal`, `cached_text_equal` and `verification.weights_equal`. The five sample questions come from training and measure memorization. Omit `--prompt` to chat interactively.
+
+**Next:** [CUDA, custom data, SFT and the local API](docs/foundation.md) · [CPU tests and contribution guide](CONTRIBUTING.md) · [Reporting a security issue](SECURITY.md)
 
 ## Run the CPU checks on Windows
 
@@ -45,4 +60,4 @@ All eight modules are included locally. No separate repositories need to be clon
 
 To check just the snapshot inventory and content hashes, run `python tools/verify_modules.py` against [MODULES.json](MODULES.json). For full native training, the original hash-pinned assets must be supplied separately.
 
-This public source distribution contains no weights, tokenizer, datasets or benchmark answers and grants no new license. Third-party terms still apply. Pretraining a model of around 1B parameters, with a possible scale-up to 3B, is a project goal, not a released checkpoint or leaderboard result. [Project history →](docs/project-history.md)
+The repository includes small test fixtures. It excludes pretrained weights, fitted tokenizers, private corpora and benchmark answers. No new license is granted. Third-party terms still apply. Pretraining a model of around 1B parameters, with a possible scale-up to 3B, remains a project goal. [Project history →](docs/project-history.md)

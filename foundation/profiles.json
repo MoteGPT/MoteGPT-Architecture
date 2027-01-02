@@ -1,0 +1,5 @@
+{
+  "tiny":  {"width": 128,  "layers": 4,  "heads": 4,  "kv_heads": 2, "ff": 272,  "vocab": 4096,  "context": 128},
+  "pilot": {"width": 512,  "layers": 12, "heads": 8,  "kv_heads": 2, "ff": 1376, "vocab": 32000, "context": 1024},
+  "core":  {"width": 2048, "layers": 28, "heads": 16, "kv_heads": 4, "ff": 5504, "vocab": 32000, "context": 1024}
+}

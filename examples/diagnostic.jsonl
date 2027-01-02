@@ -1,0 +1,30 @@
+{"id":"p1","group":"open","messages":[{"role":"user","content":"Привет, есть минутка поболтать?"}],"expected":null}
+{"id":"p2","group":"open","messages":[{"role":"user","content":"Сегодня я впервые пробежал пять километров!"}],"expected":null}
+{"id":"p3","group":"open","messages":[{"role":"user","content":"У меня всё валится из рук, даже любимая кружка разбилась."}],"expected":null}
+{"id":"p4","group":"open","messages":[{"role":"user","content":"Я хочу что-нибудь приготовить. Сначала узнай, какие у меня продукты."}],"expected":null}
+{"id":"p5","group":"open","messages":[{"role":"user","content":"Не могу решить, брать ли щенка. Поможешь подумать?"}],"expected":null}
+{"id":"p6","group":"open","messages":[{"role":"user","content":"Объясни ребёнку, зачем велосипеду нужны тормоза."}],"expected":null}
+{"id":"p7","group":"open","messages":[{"role":"user","content":"What could I do on a rainy weekend without leaving home?"}],"expected":null}
+{"id":"p8","group":"open","messages":[{"role":"user","content":"Что значит «семь раз отмерь, один раз отрежь»?"}],"expected":null}
+{"id":"p9","group":"open","messages":[{"role":"user","content":"Договорились созвониться завтра. Напиши короткое напоминание."}],"expected":null}
+{"id":"p10","group":"open","messages":[{"role":"user","content":"Сосед подарил мне две груши. Как его поблагодарить?"}],"expected":null}
+{"id":"p11","group":"context","messages":[{"role":"user","content":"Имя моего кота — Персик."},{"role":"assistant","content":"Запомнил."},{"role":"user","content":"Как зовут моего кота? Напиши только имя."}],"expected":"Персик"}
+{"id":"p12","group":"context","messages":[{"role":"user","content":"Посылка в ячейке 58."},{"role":"assistant","content":"Хорошо."},{"role":"user","content":"Теперь переложили в ячейку 92. Назови новый номер без слов."}],"expected":"92"}
+{"id":"p13","group":"context","messages":[{"role":"user","content":"Кира заказала какао, Марат — морс. Что пьёт Марат? Одно слово."}],"expected":"морс"}
+{"id":"p14","group":"context","messages":[{"role":"user","content":"Мы поедем в Томск, а потом в Тулу. Назови второй город одним словом."}],"expected":"Тулу"}
+{"id":"p15","group":"instruction","messages":[{"role":"user","content":"Верни только последнее слово из строки «Птица летит домой»."}],"expected":"домой"}
+{"id":"p16","group":"instruction","messages":[{"role":"user","content":"Напиши только второе число из списка 17, 26, 34."}],"expected":"26"}
+{"id":"p17","group":"instruction","messages":[{"role":"user","content":"Повтори без изменений строку после двоеточия: маяк-83"}],"expected":"маяк-83"}
+{"id":"p18","group":"instruction","messages":[{"role":"user","content":"Напиши слово «луна» заглавными буквами, без кавычек."}],"expected":"ЛУНА"}
+{"id":"p19","group":"math","messages":[{"role":"user","content":"В ящике 27 слив. Из него взяли 8 слив. Сколько осталось? Только число."}],"expected":"19"}
+{"id":"p20","group":"math","messages":[{"role":"user","content":"Посчитай 6 × 7. Ответь только числом."}],"expected":"42"}
+{"id":"p21","group":"math","messages":[{"role":"user","content":"К 14 прибавили 23, а потом вычли 6. Напиши только результат."}],"expected":"31"}
+{"id":"p22","group":"math","messages":[{"role":"user","content":"Сколько минут в двух с половиной часах? Только число."}],"expected":"150"}
+{"id":"p23","group":"python","messages":[{"role":"user","content":"Что напечатает Python? Ответь только результатом.\nprint(len(\"дождь\"))"}],"expected":"5"}
+{"id":"p24","group":"python","messages":[{"role":"user","content":"Укажи вывод без пояснений.\nprint([11, 14, 21][1])"}],"expected":"14"}
+{"id":"p25","group":"python","messages":[{"role":"user","content":"Чему равно выражение 19 // 4 в Python? Только число."}],"expected":"4"}
+{"id":"p26","group":"python","messages":[{"role":"user","content":"Какое слово выведет Python? Без кавычек и пояснений.\nprint(\"зима\".upper())"}],"expected":"ЗИМА"}
+{"id":"p27","group":"logic","messages":[{"role":"user","content":"Саша старше Иры, Ира старше Глеба. Кто младше всех? Только имя."}],"expected":"Глеб"}
+{"id":"p28","group":"logic","messages":[{"role":"user","content":"Если сегодня среда, какой день был вчера? Напиши одно слово со строчной буквы."}],"expected":"вторник"}
+{"id":"p29","group":"logic","messages":[{"role":"user","content":"В коробке один красный и четыре синих шара. Какого цвета шаров больше? Одно слово."}],"expected":"синих"}
+{"id":"p30","group":"logic","messages":[{"role":"user","content":"Вера пришла первой, Дима последним, Лев между ними. Кто пришёл вторым? Только имя."}],"expected":"Лев"}
